@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { sessionReader } from '../src/entrypoints/app/middleware/auth'
 import { createAuthRoutes } from '../src/entrypoints/app/routes/auth'
 import type { AccessStore, GitHubUser, UserStore } from '../src/services/auth'
-import { COOKIE_NAME } from '../src/services/auth'
+import { COOKIE_NAME, encryptSession } from '../src/services/auth'
 
 describe('Auth Routes', () => {
   let app: Hono
@@ -245,6 +245,49 @@ describe('Auth Routes', () => {
       const cookie = res.headers.get('Set-Cookie')
       expect(cookie).toContain(COOKIE_NAME)
       expect(cookie).toContain('Max-Age=0')
+    })
+  })
+
+  describe('POST /auth/request-access', () => {
+    async function postRequestAccess(): Promise<Record<string, unknown>> {
+      let notified: Record<string, unknown> | undefined
+      global.fetch = mock(async (_url: string | URL, init?: RequestInit) => {
+        notified = JSON.parse(String(init?.body))
+        return new Response('{}', { status: 200 })
+      }) as unknown as typeof fetch
+
+      const cookie = await encryptSession(
+        { login: 'outsider', name: 'Out Sider', avatarUrl: '' },
+        process.env.SESSION_SECRET as string,
+      )
+      const res = await app.request('/auth/request-access', {
+        method: 'POST',
+        headers: {
+          Cookie: `${COOKIE_NAME}=${cookie}`,
+          'x-forwarded-proto': 'https',
+          'x-forwarded-host': 'forms.example.test',
+        },
+      })
+      expect(res.status).toBe(302)
+      expect(mockAccessStore.requestAccess).toHaveBeenCalledWith('outsider')
+      if (!notified) throw new Error('no notification sent')
+      return notified
+    }
+
+    it('links to the admin page of the branch the request came from', async () => {
+      process.env.BASE_PATH = '/story-7-thing'
+      const event = await postRequestAccess()
+      expect(event.url).toBe(
+        'https://forms.example.test/story-7-thing/admin/users',
+      )
+      expect(String(event.title)).toContain('story-7-thing')
+      expect(String(event.details)).toContain('story-7-thing')
+    })
+
+    it('links to the root admin page when there is no base path', async () => {
+      delete process.env.BASE_PATH
+      const event = await postRequestAccess()
+      expect(event.url).toBe('https://forms.example.test/admin/users')
     })
   })
 })
