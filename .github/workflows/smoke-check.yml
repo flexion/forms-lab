@@ -15,7 +15,7 @@ on:
 jobs:
   smoke:
     name: Smoke Check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       DEPLOY_BRANCH: ${{ inputs.branch || github.event.client_payload.branch }}
       DEPLOY_URL: ${{ inputs.base_url || github.event.client_payload.base_url }}

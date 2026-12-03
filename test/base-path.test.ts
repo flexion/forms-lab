@@ -5,7 +5,10 @@ describe('getBasePath', () => {
   const originalEnv = process.env.BASE_PATH
 
   afterEach(() => {
-    process.env.BASE_PATH = originalEnv
+    // Assigning undefined stores the string "undefined" (Node, Bun >= 1.4),
+    // which would leak a bogus base path into later test files.
+    if (originalEnv === undefined) delete process.env.BASE_PATH
+    else process.env.BASE_PATH = originalEnv
   })
 
   it('returns "/" when BASE_PATH is not set', () => {
@@ -43,7 +46,10 @@ describe('resolveUrl', () => {
   const originalEnv = process.env.BASE_PATH
 
   afterEach(() => {
-    process.env.BASE_PATH = originalEnv
+    // Assigning undefined stores the string "undefined" (Node, Bun >= 1.4),
+    // which would leak a bogus base path into later test files.
+    if (originalEnv === undefined) delete process.env.BASE_PATH
+    else process.env.BASE_PATH = originalEnv
   })
 
   it('returns path as-is when base path is "/"', () => {
