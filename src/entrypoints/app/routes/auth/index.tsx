@@ -351,9 +351,8 @@ export function createAuthRoutes(
       await notifyAccessRequest(c, user, note, 'updated')
     }
 
-    // Clear the temporary session — they don't have access yet. Signing in
-    // again brings them back to their request's status page.
-    deleteCookie(c, COOKIE_NAME)
+    // Keep the session: the session reader only exposes it to these auth
+    // pages, so the requester can come back to their status page.
     return c.redirect(
       resolveUrl(
         entry ? '/auth/access-pending?updated=1' : '/auth/access-pending',
@@ -364,7 +363,7 @@ export function createAuthRoutes(
   // GET /auth/access-pending — a pending requester's own status and note;
   // a generic message for anyone else.
   auth.get('/access-pending', (c) => {
-    const user = c.get('user')
+    const user = c.get('requester') ?? null
     const entry = user ? accessStore.get(user.login) : null
     let request: PendingRequestView | null = null
     if (user && entry?.status === 'pending') {
