@@ -670,11 +670,12 @@ describe('Auth Routes', () => {
         expect(res.headers.get('Location')).toBe('/')
       })
 
-      it('sends revoked users to access-denied', async () => {
+      it('treats revoked users as signed out and clears their cookie', async () => {
         givenEntry(accessEntry('revoked'))
         const res = await get('/auth/request-access')
-        expect(res.status).toBe(302)
-        expect(res.headers.get('Location')).toBe('/auth/access-denied')
+        const html = await res.text()
+        expect(html).not.toContain('@outsider')
+        expect(res.headers.get('Set-Cookie')).toContain('Max-Age=0')
       })
     })
 
@@ -852,10 +853,18 @@ describe('Auth Routes', () => {
         expect(notified).toHaveLength(0)
       })
 
+      it('keeps the session so a pending requester can return to their status', async () => {
+        givenEntry(accessEntry('pending'))
+        const { res } = await post({ note: 'changed' })
+        expect(res.headers.get('Set-Cookie') ?? '').not.toContain('Max-Age=0')
+      })
+
       it('changes nothing for revoked users', async () => {
         givenEntry(accessEntry('revoked'))
         const { res, notified } = await post({ note: 'again' })
-        expect(res.headers.get('Location')).toBe('/auth/access-denied')
+        // Signed out by the session reader; signing in again leads to
+        // access-denied via the callback.
+        expect(res.headers.get('Location')).toBe('/auth/signin')
         expect(mockAccessStore.updateNote).not.toHaveBeenCalled()
         expect(mockAccessStore.requestAccess).not.toHaveBeenCalled()
         expect(notified).toHaveLength(0)
