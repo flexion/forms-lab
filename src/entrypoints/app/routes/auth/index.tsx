@@ -12,7 +12,7 @@ import {
   fetchUserProfile,
   hasAllowedEmailDomain,
 } from '../../../../services/auth'
-import { resolveUrl } from '../../../../shared/base-path'
+import { getBasePath, resolveUrl } from '../../../../shared/base-path'
 import {
   AccessDeniedPage,
   AccessPendingPage,
@@ -254,15 +254,17 @@ export function createAuthRoutes(
     }
     accessStore.requestAccess(user.login)
 
-    // Fire notification (best-effort)
+    // Fire notification (best-effort). Access lists are per-deployment, so
+    // name the branch and link to that deployment's admin page.
     try {
       const { notifyEvent } = await import('../../../../services/notifications')
+      const deployment = getBasePath().replace(/^\/|\/$/g, '') || 'root'
       await notifyEvent({
         type: 'access.requested',
-        title: `Access requested by @${user.login}`,
+        title: `Access requested by @${user.login} on ${deployment}`,
         status: 'info',
-        details: `${user.name} (${user.login}) requested access to Forms Lab`,
-        url: 'https://forms.labs.flexion.us/admin/users',
+        details: `${user.name} (${user.login}) requested access to Forms Lab (deployment: ${deployment})`,
+        url: `${getExternalOrigin(c)}${resolveUrl('/admin/users')}`,
       })
     } catch {
       // Notification failure should not block the request
