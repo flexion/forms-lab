@@ -27,7 +27,7 @@ function buildApp(accessStore: AccessStore) {
   process.env.SESSION_SECRET = 'test-secret-key-32-bytes-long!'
   process.env.GITHUB_CLIENT_ID = 'test-client-id'
   process.env.GITHUB_CLIENT_SECRET = 'test-client-secret'
-  app.use('*', sessionReader())
+  app.use('*', sessionReader(accessStore))
   app.route('/auth', createAuthRoutes(userStore, accessStore))
   return app
 }

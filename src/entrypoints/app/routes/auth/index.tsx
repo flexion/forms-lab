@@ -237,8 +237,10 @@ export function createAuthRoutes(
   })
 
   // GET /auth/request-access — shows "request access" page
+  // Requesters (signed in but not approved) are only visible here; the
+  // session reader treats them as signed out everywhere else.
   auth.get('/request-access', (c) => {
-    const user = c.get('user')
+    const user = c.get('requester') ?? c.get('user')
     return c.html(
       <Layout currentSection="home" user={user}>
         <RequestAccessPage user={user} />
@@ -248,7 +250,7 @@ export function createAuthRoutes(
 
   // POST /auth/request-access — records the request
   auth.post('/request-access', async (c) => {
-    const user = c.get('user')
+    const user = c.get('requester') ?? c.get('user')
     if (!user) {
       return c.redirect(resolveUrl('/auth/signin'))
     }

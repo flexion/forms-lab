@@ -201,7 +201,7 @@ async function findProjectBySpecId(
 }
 
 // Apply session reader globally
-app.use('*', sessionReader())
+app.use('*', sessionReader(accessStore))
 
 // USWDS icon sprite
 app.get('/static/sprite.svg', async (c) => {
@@ -297,7 +297,7 @@ app.use(
 app.route('/auth', createAuthRoutes(userStore, accessStore, { activityStore }))
 
 // Mount admin routes (requireAdmin is applied inside createAdminRoutes)
-app.use('/admin/*', requireAuth(accessStore))
+app.use('/admin/*', requireAuth())
 app.route('/admin', createAdminRoutes(accessStore, userStore))
 
 // Mount settings routes (variant picker)
@@ -306,7 +306,6 @@ app.route(
   createSettingsRoutes({
     preferences: variantPreferences,
     registries,
-    accessStore,
   }),
 )
 
@@ -325,7 +324,7 @@ app.get('/health', (c) => {
 })
 
 // New project routes (requires auth)
-app.use('/new', requireAuth(accessStore))
+app.use('/new', requireAuth())
 
 // Resolve the callout payload the /new page needs to describe the user's
 // currently-selected extraction variant. Factored out because both GET and
@@ -610,7 +609,6 @@ app.route(
       if (!buf) return null
       return JSON.parse(buf.toString())
     },
-    accessStore,
     resolveProjectForSpec: findProjectBySpecId,
     getProjectName: (slug) => projectService.getProjectName(slug),
   }),

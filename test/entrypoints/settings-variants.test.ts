@@ -5,7 +5,11 @@ import { join } from 'node:path'
 import { Hono } from 'hono'
 import { sessionReader } from '../../src/entrypoints/app/middleware/auth'
 import { createSettingsRoutes } from '../../src/entrypoints/app/routes/settings/index'
-import { COOKIE_NAME, encryptSession } from '../../src/services/auth'
+import {
+  COOKIE_NAME,
+  createAccessStore,
+  encryptSession,
+} from '../../src/services/auth'
 import type { Task } from '../../src/services/variant-preferences'
 import {
   createVariantPreferencesGateway,
@@ -58,7 +62,9 @@ function buildApp() {
   const preferences = createVariantPreferencesService(gateway, registries)
 
   const app = new Hono()
-  app.use('*', sessionReader())
+  const accessStore = createAccessStore(':memory:')
+  accessStore.setApproved('alice', 'admin')
+  app.use('*', sessionReader(accessStore))
   app.route('/settings', createSettingsRoutes({ preferences, registries }))
   return { app, preferences }
 }

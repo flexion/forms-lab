@@ -10,7 +10,14 @@ import { resolveUrl } from '../../../shared/base-path'
 
 declare module 'hono' {
   interface ContextVariableMap {
+    /** Signed-in user whose access is approved. Null for anyone else. */
     user: SessionUser | null
+    /**
+     * Signed-in GitHub user who is NOT approved (pending request or no
+     * access entry yet). Only the auth pages that serve the request-access
+     * flow should read this; everywhere else such a user is signed out.
+     */
+    requester?: SessionUser | null
   }
 }
 
@@ -21,29 +28,59 @@ function parseAdminUsers(): string[] {
     .filter(Boolean)
 }
 
-export function sessionReader() {
+function parseAllowedUsers(): string[] {
+  return (process.env.ALLOWED_USERS ?? 'danielnaab')
+    .split(',')
+    .map((u) => u.trim())
+    .filter(Boolean)
+}
+
+/**
+ * Decrypts the session cookie and resolves the user's access once per
+ * request, so that `c.get('user')` is only ever an *approved* user.
+ *
+ * A valid cookie is not authorization: the request-access flow issues a
+ * temporary session to unapproved GitHub users, and revoked users may hold
+ * old cookies. Those sessions are exposed as `requester` (pending / no
+ * entry) or dropped entirely with the cookie cleared (revoked).
+ */
+export function sessionReader(accessStore: AccessStore) {
   return createMiddleware(async (c, next) => {
+    c.set('user', null)
+    c.set('requester', null)
+
     const secret = process.env.SESSION_SECRET
-    if (!secret) {
-      c.set('user', null)
+    const cookie = secret ? getCookie(c, COOKIE_NAME) : undefined
+    const session =
+      secret && cookie ? await decryptSession(cookie, secret) : null
+    if (!session) {
       await next()
       return
     }
 
-    const cookie = getCookie(c, COOKIE_NAME)
-    if (!cookie) {
-      c.set('user', null)
-      await next()
-      return
+    const entry = accessStore.get(session.login)
+    if (entry?.status === 'approved') {
+      c.set('user', session)
+    } else if (entry?.status === 'revoked') {
+      deleteCookie(c, COOKIE_NAME)
+    } else if (!entry && parseAllowedUsers().includes(session.login)) {
+      // ALLOWED_USERS are approved at sign-in, but each deployment has its
+      // own access database, so a cookie minted elsewhere can arrive before
+      // the row exists. The env allowlist is authoritative for these logins.
+      c.set('user', session)
+    } else {
+      c.set('requester', session)
     }
 
-    const user = await decryptSession(cookie, secret)
-    c.set('user', user)
     await next()
   })
 }
 
-export function requireAuth(accessStore?: AccessStore) {
+/**
+ * Redirects to sign-in unless the request carries an approved user.
+ * Approval is resolved by `sessionReader`, which must run first.
+ */
+export function requireAuth() {
   return createMiddleware(async (c, next) => {
     const user = c.get('user')
     if (!user) {
@@ -52,15 +89,6 @@ export function requireAuth(accessStore?: AccessStore) {
         (c.req.url.includes('?') ? `?${c.req.url.split('?')[1]}` : '')
       const returnTo = encodeURIComponent(fullPath)
       return c.redirect(`${resolveUrl('/auth/signin')}?returnTo=${returnTo}`)
-    }
-
-    if (accessStore) {
-      const entry = accessStore.get(user.login)
-      if (entry && entry.status !== 'approved') {
-        deleteCookie(c, COOKIE_NAME)
-        const returnTo = encodeURIComponent(c.req.path)
-        return c.redirect(`${resolveUrl('/auth/signin')}?returnTo=${returnTo}`)
-      }
     }
 
     await next()

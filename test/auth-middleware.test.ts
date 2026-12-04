@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'bun:test'
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test'
 import { unlinkSync } from 'node:fs'
 import { Hono } from 'hono'
 import {
@@ -7,12 +7,39 @@ import {
   sessionReader,
 } from '../src/entrypoints/app/middleware/auth'
 import {
+  type AccessStore,
   COOKIE_NAME,
   createAccessStore,
   encryptSession,
 } from '../src/services/auth'
 
 const TEST_DB = '/tmp/test-auth-middleware-access.sqlite'
+const SECRET = 'test-secret-key-32-bytes-long!'
+
+/** Access store with the given logins pre-approved. */
+function approvedStore(...logins: string[]): AccessStore {
+  const store = createAccessStore(':memory:')
+  for (const login of logins) store.setApproved(login, 'admin')
+  return store
+}
+
+async function cookieFor(login: string): Promise<string> {
+  const session = await encryptSession(
+    { login, name: login, avatarUrl: '' },
+    SECRET,
+  )
+  return `${COOKIE_NAME}=${session}`
+}
+
+/** App that echoes the resolved `user` and `requester` context values. */
+function echoApp(store: AccessStore) {
+  const app = new Hono()
+  app.use('*', sessionReader(store))
+  app.get('/test', (c) =>
+    c.json({ user: c.get('user'), requester: c.get('requester') ?? null }),
+  )
+  return app
+}
 
 afterEach(() => {
   try {
@@ -29,7 +56,7 @@ describe('Auth Middleware', () => {
       const secret = 'test-secret-key-32-bytes-long!'
       process.env.SESSION_SECRET = secret
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore('testuser')))
       app.get('/test', (c) => {
         const user = c.get('user')
         return c.json({ user })
@@ -63,7 +90,7 @@ describe('Auth Middleware', () => {
       const app = new Hono()
       process.env.SESSION_SECRET = 'test-secret-key-32-bytes-long!'
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore()))
       app.get('/test', (c) => {
         const user = c.get('user')
         return c.json({ user })
@@ -79,7 +106,7 @@ describe('Auth Middleware', () => {
       const app = new Hono()
       process.env.SESSION_SECRET = 'test-secret-key-32-bytes-long!'
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore()))
       app.get('/test', (c) => {
         const user = c.get('user')
         return c.json({ user })
@@ -103,7 +130,7 @@ describe('Auth Middleware', () => {
       const secret = 'test-secret-key-32-bytes-long!'
       process.env.SESSION_SECRET = secret
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore('testuser')))
       app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
@@ -130,7 +157,7 @@ describe('Auth Middleware', () => {
       const app = new Hono()
       process.env.SESSION_SECRET = 'test-secret-key-32-bytes-long!'
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore('testuser')))
       app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
@@ -146,7 +173,7 @@ describe('Auth Middleware', () => {
       const app = new Hono()
       process.env.SESSION_SECRET = 'test-secret-key-32-bytes-long!'
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore('testuser')))
       app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
@@ -170,8 +197,8 @@ describe('Auth Middleware', () => {
       store.approve('revokeduser', 'admin')
       store.revoke('revokeduser', 'admin')
 
-      app.use('*', sessionReader())
-      app.use('/protected', requireAuth(store))
+      app.use('*', sessionReader(store))
+      app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
       const sessionCookie = await encryptSession(
@@ -201,8 +228,8 @@ describe('Auth Middleware', () => {
       const store = createAccessStore(TEST_DB)
       store.setApproved('approveduser', 'domain')
 
-      app.use('*', sessionReader())
-      app.use('/protected', requireAuth(store))
+      app.use('*', sessionReader(store))
+      app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
       const sessionCookie = await encryptSession(
@@ -224,32 +251,105 @@ describe('Auth Middleware', () => {
       expect(await res.text()).toBe('success')
     })
 
-    it('still works without access store (backward compat)', async () => {
+    it('redirects a signed-in user with no access entry', async () => {
       const app = new Hono()
-      const secret = 'test-secret-key-32-bytes-long!'
-      process.env.SESSION_SECRET = secret
+      process.env.SESSION_SECRET = SECRET
+      delete process.env.ALLOWED_USERS
 
-      app.use('*', sessionReader())
+      app.use('*', sessionReader(approvedStore('testuser')))
       app.use('/protected', requireAuth())
       app.get('/protected', (c) => c.text('success'))
 
-      const sessionCookie = await encryptSession(
-        {
-          login: 'anyuser',
-          name: 'Any User',
-          avatarUrl: 'https://example.com/avatar.png',
-        },
-        secret,
-      )
-
       const res = await app.request('/protected', {
-        headers: {
-          Cookie: `${COOKIE_NAME}=${sessionCookie}`,
-        },
+        headers: { Cookie: await cookieFor('anyuser') },
       })
 
-      expect(res.status).toBe(200)
-      expect(await res.text()).toBe('success')
+      expect(res.status).toBe(302)
+      expect(res.headers.get('Location')).toContain('/auth/signin')
+    })
+  })
+
+  describe('sessionReader access resolution', () => {
+    let savedAllowedUsers: string | undefined
+    beforeEach(() => {
+      process.env.SESSION_SECRET = SECRET
+      savedAllowedUsers = process.env.ALLOWED_USERS
+      process.env.ALLOWED_USERS = 'envuser'
+    })
+    afterEach(() => {
+      if (savedAllowedUsers === undefined) delete process.env.ALLOWED_USERS
+      else process.env.ALLOWED_USERS = savedAllowedUsers
+    })
+
+    it('sets user for an approved login', async () => {
+      const store = createAccessStore(':memory:')
+      store.requestAccess('maya')
+      store.approve('maya', 'admin')
+
+      const res = await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('maya') },
+      })
+      const data = await res.json()
+      expect(data.user?.login).toBe('maya')
+      expect(data.requester).toBeNull()
+    })
+
+    it('demotes a pending requester to requester', async () => {
+      const store = createAccessStore(':memory:')
+      store.requestAccess('pendinguser')
+
+      const res = await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('pendinguser') },
+      })
+      const data = await res.json()
+      expect(data.user).toBeNull()
+      expect(data.requester?.login).toBe('pendinguser')
+      expect(res.headers.get('Set-Cookie')).toBeNull()
+    })
+
+    it('demotes a user with no access entry to requester', async () => {
+      const res = await echoApp(createAccessStore(':memory:')).request(
+        '/test',
+        { headers: { Cookie: await cookieFor('newcomer') } },
+      )
+      const data = await res.json()
+      expect(data.user).toBeNull()
+      expect(data.requester?.login).toBe('newcomer')
+    })
+
+    it('signs out a revoked user and clears the cookie', async () => {
+      const store = createAccessStore(':memory:')
+      store.setApproved('baduser', 'admin')
+      store.revoke('baduser', 'admin')
+
+      const res = await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('baduser') },
+      })
+      const data = await res.json()
+      expect(data.user).toBeNull()
+      expect(data.requester).toBeNull()
+      expect(res.headers.get('Set-Cookie')).toContain(`${COOKIE_NAME}=;`)
+    })
+
+    it('treats an ALLOWED_USERS login without an entry as approved', async () => {
+      const res = await echoApp(createAccessStore(':memory:')).request(
+        '/test',
+        { headers: { Cookie: await cookieFor('envuser') } },
+      )
+      const data = await res.json()
+      expect(data.user?.login).toBe('envuser')
+    })
+
+    it('does not let ALLOWED_USERS override an explicit revocation', async () => {
+      const store = createAccessStore(':memory:')
+      store.setApproved('envuser', 'env')
+      store.revoke('envuser', 'admin')
+
+      const res = await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('envuser') },
+      })
+      const data = await res.json()
+      expect(data.user).toBeNull()
     })
   })
 
@@ -260,7 +360,10 @@ describe('Auth Middleware', () => {
       process.env.SESSION_SECRET = secret
       process.env.ADMIN_USERS = 'adminuser'
 
-      app.use('*', sessionReader())
+      app.use(
+        '*',
+        sessionReader(approvedStore('adminuser', 'regularuser', 'danielnaab')),
+      )
       app.use('/admin', requireAdmin())
       app.get('/admin', (c) => c.text('admin access'))
 
@@ -289,7 +392,10 @@ describe('Auth Middleware', () => {
       process.env.SESSION_SECRET = secret
       process.env.ADMIN_USERS = 'adminuser'
 
-      app.use('*', sessionReader())
+      app.use(
+        '*',
+        sessionReader(approvedStore('adminuser', 'regularuser', 'danielnaab')),
+      )
       app.use('/admin', requireAdmin())
       app.get('/admin', (c) => c.text('admin access'))
 
@@ -317,7 +423,10 @@ describe('Auth Middleware', () => {
       process.env.SESSION_SECRET = secret
       delete process.env.ADMIN_USERS
 
-      app.use('*', sessionReader())
+      app.use(
+        '*',
+        sessionReader(approvedStore('adminuser', 'regularuser', 'danielnaab')),
+      )
       app.use('/admin', requireAdmin())
       app.get('/admin', (c) => c.text('admin access'))
 
