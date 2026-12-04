@@ -13,7 +13,8 @@ import {
   fetchUserProfile,
   hasAllowedEmailDomain,
 } from '../../../../services/auth'
-import { getBasePath, resolveUrl } from '../../../../shared/base-path'
+import { getDeploymentName, resolveUrl } from '../../../../shared/base-path'
+import { getExternalOrigin } from '../../../../shared/external-origin'
 import {
   AccessDeniedPage,
   AccessPendingPage,
@@ -35,24 +36,6 @@ export function createAuthRoutes(
   options?: { activityStore?: ActivityStore },
 ): Hono {
   const auth = new Hono()
-
-  /**
-   * Get the external origin (scheme + host) from the request.
-   * Behind a reverse proxy like Caddy, the internal request uses http://localhost,
-   * so we check X-Forwarded-Proto and X-Forwarded-Host/Host headers.
-   */
-  function getExternalOrigin(c: {
-    req: { header: (name: string) => string | undefined; url: string }
-  }): string {
-    const proto =
-      c.req.header('x-forwarded-proto') ||
-      new URL(c.req.url).protocol.replace(':', '')
-    const host =
-      c.req.header('x-forwarded-host') ||
-      c.req.header('host') ||
-      new URL(c.req.url).host
-    return `${proto}://${host}`
-  }
 
   /** Slack details for an access request: who, how to reach them, why. */
   function requestDetails(
@@ -88,7 +71,7 @@ export function createAuthRoutes(
 
     // Build absolute callback URL from the current request so it works
     // under any base path (e.g., /main/auth/callback, /story-2/auth/callback)
-    const callbackUrl = `${getExternalOrigin(c)}${resolveUrl('/auth/callback')}`
+    const callbackUrl = `${getExternalOrigin(c.req)}${resolveUrl('/auth/callback')}`
 
     const authUrl = new URL('https://github.com/login/oauth/authorize')
     authUrl.searchParams.set('client_id', clientId)
@@ -128,7 +111,7 @@ export function createAuthRoutes(
 
     try {
       // Build callback URL to match what was sent during authorization
-      const callbackUrl = `${getExternalOrigin(c)}${resolveUrl('/auth/callback')}`
+      const callbackUrl = `${getExternalOrigin(c.req)}${resolveUrl('/auth/callback')}`
 
       // Exchange code for token
       const token = await exchangeCodeForToken(
@@ -287,13 +270,13 @@ export function createAuthRoutes(
     // name the branch and link to that deployment's admin page.
     try {
       const { notifyEvent } = await import('../../../../services/notifications')
-      const deployment = getBasePath().replace(/^\/|\/$/g, '') || 'root'
+      const deployment = getDeploymentName()
       await notifyEvent({
         type: 'access.requested',
         title: `Access requested by @${user.login} on ${deployment}`,
         status: 'info',
         details: requestDetails(user, deployment, note),
-        url: `${getExternalOrigin(c)}${resolveUrl('/admin/users')}`,
+        url: `${getExternalOrigin(c.req)}${resolveUrl('/admin/users')}`,
       })
     } catch {
       // Notification failure should not block the request

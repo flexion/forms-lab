@@ -1,16 +1,162 @@
 import type { FC } from 'hono/jsx'
-import type { AccessEntry } from '../../../../services/auth'
 import { resolveUrl } from '../../../../shared/base-path'
 
-interface EnrichedEntry extends AccessEntry {
-  name: string
-  avatarUrl: string | null
+export interface AdminEmailView {
+  address: string
+  primary: boolean
+  verified: boolean
 }
 
+/** Outcome of the approval email, or null when none was attempted. */
+export type ApprovalEmailStatus =
+  | { sent: true; date: string }
+  | { sent: false; reason: string }
+  | null
+
+/** Display data for one user row; computed by the route (P4). */
+export interface AdminUserRow {
+  login: string
+  name: string
+  avatarUrl: string | null
+  source: string
+  requestedDate: string | null
+  decidedBy: string | null
+  contactEmail: AdminEmailView | null
+  otherEmails: AdminEmailView[]
+  company: string | null
+  location: string | null
+  /** `href` is null when the value isn't a safe http(s) URL; shown as text. */
+  blog: { label: string; href: string | null } | null
+  profileUrl: string
+  githubCreatedDate: string | null
+  note: string | null
+  approvalEmail: ApprovalEmailStatus
+}
+
+const UserIdentity: FC<{ user: AdminUserRow }> = ({ user: u }) => (
+  <div
+    class="l-cluster"
+    style="gap: var(--flex-space-xs); align-items: center;"
+  >
+    {u.avatarUrl && (
+      <img
+        src={u.avatarUrl}
+        alt=""
+        width="24"
+        height="24"
+        style="border-radius: 50%;"
+      />
+    )}
+    <span>
+      {u.name} (@{u.login})
+    </span>
+  </div>
+)
+
+const EmailFlags: FC<{ email: AdminEmailView }> = ({ email }) => (
+  <>
+    {email.primary && <span class="flex-tag">Primary</span>}
+    <span class="flex-tag">{email.verified ? 'Verified' : 'Unverified'}</span>
+  </>
+)
+
+/** Contact email up front; everything else in a collapsible block. */
+const ContactDetails: FC<{ user: AdminUserRow }> = ({ user: u }) => (
+  <div class="admin-user">
+    <p class="admin-user__contact text-sm">
+      {u.contactEmail ? (
+        <a href={`mailto:${u.contactEmail.address}`}>
+          {u.contactEmail.address}
+        </a>
+      ) : (
+        <span class="text-muted">No verified email</span>
+      )}
+    </p>
+    <details class="admin-user__details text-sm">
+      <summary>Details for @{u.login}</summary>
+      <dl class="admin-user__fields">
+        {u.contactEmail && (
+          <>
+            <dt>Contact email</dt>
+            <dd>
+              {u.contactEmail.address} <EmailFlags email={u.contactEmail} />
+            </dd>
+          </>
+        )}
+        {u.otherEmails.length > 0 && (
+          <>
+            <dt>Other emails</dt>
+            <dd>
+              <ul class="admin-user__emails">
+                {u.otherEmails.map((e) => (
+                  <li>
+                    {e.address} <EmailFlags email={e} />
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+        {u.company && (
+          <>
+            <dt>Company</dt>
+            <dd>{u.company}</dd>
+          </>
+        )}
+        {u.location && (
+          <>
+            <dt>Location</dt>
+            <dd>{u.location}</dd>
+          </>
+        )}
+        {u.blog && (
+          <>
+            <dt>Website</dt>
+            <dd>
+              {u.blog.href ? (
+                <a href={u.blog.href} rel="noopener noreferrer nofollow">
+                  {u.blog.label}
+                </a>
+              ) : (
+                u.blog.label
+              )}
+            </dd>
+          </>
+        )}
+        <dt>GitHub</dt>
+        <dd>
+          <a href={u.profileUrl} rel="noopener noreferrer">
+            GitHub profile for @{u.login}
+          </a>
+        </dd>
+        {u.githubCreatedDate && (
+          <>
+            <dt>Account created</dt>
+            <dd>{u.githubCreatedDate}</dd>
+          </>
+        )}
+        <dt>Note</dt>
+        <dd class="admin-user__note">
+          {u.note ?? <span class="text-muted">No note</span>}
+        </dd>
+      </dl>
+    </details>
+  </div>
+)
+
+const ApprovalEmailLine: FC<{ status: ApprovalEmailStatus }> = ({ status }) =>
+  status === null ? null : (
+    <p class="text-muted text-sm">
+      {status.sent
+        ? `Approval email sent ${status.date}`
+        : `Approval email not sent: ${status.reason}`}
+    </p>
+  )
+
 export const AdminUsersPage: FC<{
-  pending: EnrichedEntry[]
-  approved: EnrichedEntry[]
-  revoked: EnrichedEntry[]
+  pending: AdminUserRow[]
+  approved: AdminUserRow[]
+  revoked: AdminUserRow[]
 }> = ({ pending, approved, revoked }) => (
   <div class="l-stack" data-space="lg">
     <h1>User Management</h1>
@@ -32,29 +178,10 @@ export const AdminUsersPage: FC<{
             {pending.map((u) => (
               <tr>
                 <td>
-                  <div
-                    class="l-cluster"
-                    style="gap: var(--flex-space-xs); align-items: center;"
-                  >
-                    {u.avatarUrl && (
-                      <img
-                        src={u.avatarUrl}
-                        alt=""
-                        width="24"
-                        height="24"
-                        style="border-radius: 50%;"
-                      />
-                    )}
-                    <span>
-                      {u.name} (@{u.login})
-                    </span>
-                  </div>
+                  <UserIdentity user={u} />
+                  <ContactDetails user={u} />
                 </td>
-                <td>
-                  {u.requestedAt
-                    ? new Date(u.requestedAt * 1000).toLocaleDateString()
-                    : '\u2014'}
-                </td>
+                <td>{u.requestedDate ?? '\u2014'}</td>
                 <td>
                   <div class="l-cluster" style="gap: var(--flex-space-xs);">
                     <form
@@ -104,23 +231,9 @@ export const AdminUsersPage: FC<{
             {approved.map((u) => (
               <tr>
                 <td>
-                  <div
-                    class="l-cluster"
-                    style="gap: var(--flex-space-xs); align-items: center;"
-                  >
-                    {u.avatarUrl && (
-                      <img
-                        src={u.avatarUrl}
-                        alt=""
-                        width="24"
-                        height="24"
-                        style="border-radius: 50%;"
-                      />
-                    )}
-                    <span>
-                      {u.name} (@{u.login})
-                    </span>
-                  </div>
+                  <UserIdentity user={u} />
+                  <ApprovalEmailLine status={u.approvalEmail} />
+                  <ContactDetails user={u} />
                 </td>
                 <td>{u.source}</td>
                 <td>
@@ -183,23 +296,7 @@ export const AdminUsersPage: FC<{
             {revoked.map((u) => (
               <tr>
                 <td>
-                  <div
-                    class="l-cluster"
-                    style="gap: var(--flex-space-xs); align-items: center;"
-                  >
-                    {u.avatarUrl && (
-                      <img
-                        src={u.avatarUrl}
-                        alt=""
-                        width="24"
-                        height="24"
-                        style="border-radius: 50%;"
-                      />
-                    )}
-                    <span>
-                      {u.name} (@{u.login})
-                    </span>
-                  </div>
+                  <UserIdentity user={u} />
                 </td>
                 <td>{u.decidedBy ?? '\u2014'}</td>
               </tr>

@@ -53,3 +53,12 @@ export function resolveUrl(path: string): string {
   // Combine base path with clean path
   return `${base}${clean}`
 }
+
+/**
+ * Human name for this deployment: the base path without slashes
+ * (e.g. `story-142`), or `root` when the app is served at `/`.
+ * Access lists are per-deployment, so notifications name the one they're about.
+ */
+export function getDeploymentName(): string {
+  return getBasePath().replace(/^\/|\/$/g, '') || 'root'
+}
