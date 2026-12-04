@@ -186,6 +186,9 @@ export function createAuthRoutes(
           }
 
           if (entry.status === 'pending') {
+            // Keep contact details current while the request waits, so
+            // requests made before details were captured get them too.
+            userStore.saveGitHubProfile(ghUser, emails)
             return c.redirect(resolveUrl('/auth/access-pending'))
           }
 
