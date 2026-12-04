@@ -6,6 +6,7 @@ import type { AccessStore, UserStore } from '../../../../services/auth'
 import {
   COOKIE_MAX_AGE,
   COOKIE_NAME,
+  contactEmail,
   encryptSession,
   exchangeCodeForToken,
   fetchUserEmails,
@@ -18,6 +19,15 @@ import {
   AccessPendingPage,
   RequestAccessPage,
 } from './components'
+
+const NOTE_MAX_LENGTH = 1000
+
+/** Trim the optional request note, cap its length; empty → null. */
+function parseNote(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim().slice(0, NOTE_MAX_LENGTH)
+  return trimmed === '' ? null : trimmed
+}
 
 export function createAuthRoutes(
   userStore: UserStore,
@@ -42,6 +52,23 @@ export function createAuthRoutes(
       c.req.header('host') ||
       new URL(c.req.url).host
     return `${proto}://${host}`
+  }
+
+  /** Slack details for an access request: who, how to reach them, why. */
+  function requestDetails(
+    user: { login: string; name: string },
+    deployment: string,
+    note: string | null,
+  ): string {
+    const profile = userStore.get(user.login)
+    const email = profile ? contactEmail(profile) : null
+    const lines = [
+      `${user.name} (${user.login}) requested access to Forms Lab (deployment: ${deployment})`,
+      `Email: ${email ?? 'no verified email'}`,
+    ]
+    if (profile?.company) lines.push(`Company: ${profile.company}`)
+    if (note) lines.push(`Note: ${note}`)
+    return lines.join('\n')
   }
 
   // GET /auth/signin - Redirect to GitHub OAuth
@@ -114,6 +141,13 @@ export function createAuthRoutes(
       // Fetch user profile
       const ghUser = await fetchUserProfile(token)
 
+      // Fetch emails once for every user: saved as contact details and
+      // reused for the domain check below. A failure means "no emails".
+      const emails = await fetchUserEmails(token).catch((error) => {
+        console.warn('Email fetch failed:', error)
+        return []
+      })
+
       // --- Three-layer authorization ---
       // Layer 1: env var bypass
       const allowedUsers = (process.env.ALLOWED_USERS ?? 'danielnaab')
@@ -140,7 +174,6 @@ export function createAuthRoutes(
           allowedDomains.push('flexion.us')
         }
 
-        const emails = await fetchUserEmails(token)
         if (hasAllowedEmailDomain(emails, allowedDomains)) {
           accessStore.setApproved(ghUser.login, 'domain')
         } else {
@@ -150,11 +183,7 @@ export function createAuthRoutes(
           if (!entry) {
             // New external user — persist profile, set session so
             // request-access page knows who they are, redirect
-            userStore.upsert({
-              login: ghUser.login,
-              name: ghUser.name ?? ghUser.login,
-              avatarUrl: ghUser.avatar_url,
-            })
+            userStore.saveGitHubProfile(ghUser, emails)
             const sessionData = {
               login: ghUser.login,
               name: ghUser.name ?? ghUser.login,
@@ -188,17 +217,13 @@ export function createAuthRoutes(
         }
       }
 
-      // Persist user profile
-      userStore.upsert({
-        login: ghUser.login,
-        name: ghUser.name ?? ghUser.login,
-        avatarUrl: ghUser.avatar_url,
-      })
+      // Persist user profile and emails
+      userStore.saveGitHubProfile(ghUser, emails)
 
       // Create session
       const sessionData = {
         login: ghUser.login,
-        name: ghUser.name,
+        name: ghUser.name ?? ghUser.login,
         avatarUrl: ghUser.avatar_url,
       }
 
@@ -254,7 +279,9 @@ export function createAuthRoutes(
     if (!user) {
       return c.redirect(resolveUrl('/auth/signin'))
     }
-    accessStore.requestAccess(user.login)
+    const body = await c.req.parseBody()
+    const note = parseNote(body.note)
+    accessStore.requestAccess(user.login, note)
 
     // Fire notification (best-effort). Access lists are per-deployment, so
     // name the branch and link to that deployment's admin page.
@@ -265,7 +292,7 @@ export function createAuthRoutes(
         type: 'access.requested',
         title: `Access requested by @${user.login} on ${deployment}`,
         status: 'info',
-        details: `${user.name} (${user.login}) requested access to Forms Lab (deployment: ${deployment})`,
+        details: requestDetails(user, deployment, note),
         url: `${getExternalOrigin(c)}${resolveUrl('/admin/users')}`,
       })
     } catch {

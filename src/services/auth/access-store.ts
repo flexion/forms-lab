@@ -12,6 +12,12 @@ export interface AccessEntry {
   decidedBy: string | null
   /** Most recent authenticated request (unix seconds), throttled. */
   lastSeenAt: number | null
+  /** Free-text note the requester left with their request. */
+  note: string | null
+  /** When the approval email was sent (epoch seconds), if it was. */
+  approvalEmailSentAt: number | null
+  /** Why the approval email was not sent, if it wasn't. */
+  approvalEmailError: string | null
 }
 
 /**
@@ -22,7 +28,7 @@ export const LAST_SEEN_THROTTLE_SECONDS = 15 * 60
 
 export interface AccessStore {
   get(login: string): AccessEntry | null
-  requestAccess(login: string): void
+  requestAccess(login: string, note?: string | null): void
   approve(login: string, decidedBy: string): void
   deny(login: string, decidedBy: string): void
   revoke(login: string, decidedBy: string): void
@@ -34,7 +40,23 @@ export interface AccessStore {
    */
   recordSeen(login: string, now?: number): void
   listByStatus(status: AccessStatus): AccessEntry[]
+  /** Record the outcome of the approval email; sets one field, clears the other. */
+  recordApprovalEmail(
+    login: string,
+    result: { sentAt: number } | { error: string },
+  ): void
 }
+
+const COLUMNS =
+  'login, status, source, requested_at, decided_at, decided_by, last_seen_at, note, approval_email_sent_at, approval_email_error'
+
+/** Columns added after the original table; all nullable. */
+const ADDED_COLUMNS: ReadonlyArray<[name: string, type: string]> = [
+  ['last_seen_at', 'INTEGER'],
+  ['note', 'TEXT'],
+  ['approval_email_sent_at', 'INTEGER'],
+  ['approval_email_error', 'TEXT'],
+]
 
 export function createAccessStore(dbPath: string): AccessStore {
   const db = new Database(dbPath)
@@ -49,11 +71,17 @@ export function createAccessStore(dbPath: string): AccessStore {
       decided_by TEXT
     )
   `)
-  const columns = db.query('PRAGMA table_info(user_access)').all() as {
-    name: string
-  }[]
-  if (!columns.some((col) => col.name === 'last_seen_at')) {
-    db.run('ALTER TABLE user_access ADD COLUMN last_seen_at INTEGER')
+  const existing = new Set(
+    (
+      db.query('PRAGMA table_info(user_access)').all() as Array<{
+        name: string
+      }>
+    ).map((c) => c.name),
+  )
+  for (const [name, type] of ADDED_COLUMNS) {
+    if (!existing.has(name)) {
+      db.run(`ALTER TABLE user_access ADD COLUMN ${name} ${type}`)
+    }
   }
 
   function rowToEntry(row: Record<string, unknown>): AccessEntry {
@@ -65,27 +93,42 @@ export function createAccessStore(dbPath: string): AccessStore {
       decidedAt: (row.decided_at as number) ?? null,
       decidedBy: (row.decided_by as string) ?? null,
       lastSeenAt: (row.last_seen_at as number) ?? null,
+      note: (row.note as string) ?? null,
+      approvalEmailSentAt: (row.approval_email_sent_at as number) ?? null,
+      approvalEmailError: (row.approval_email_error as string) ?? null,
     }
   }
 
   return {
     get(login: string): AccessEntry | null {
       const row = db
-        .query(
-          'SELECT login, status, source, requested_at, decided_at, decided_by, last_seen_at FROM user_access WHERE login = ?',
-        )
+        .query(`SELECT ${COLUMNS} FROM user_access WHERE login = ?`)
         .get(login) as Record<string, unknown> | null
       if (!row) return null
       return rowToEntry(row)
     },
 
-    requestAccess(login: string): void {
+    requestAccess(login: string, note?: string | null): void {
       const now = Math.floor(Date.now() / 1000)
       db.run(
-        `INSERT INTO user_access (login, status, source, requested_at)
-         VALUES (?, 'pending', 'request', ?)
+        `INSERT INTO user_access (login, status, source, requested_at, note)
+         VALUES (?, 'pending', 'request', ?, ?)
          ON CONFLICT(login) DO NOTHING`,
-        [login, now],
+        [login, now, note ?? null],
+      )
+    },
+
+    recordApprovalEmail(
+      login: string,
+      result: { sentAt: number } | { error: string },
+    ): void {
+      const sentAt = 'sentAt' in result ? result.sentAt : null
+      const error = 'error' in result ? result.error : null
+      db.run(
+        `UPDATE user_access
+         SET approval_email_sent_at = ?, approval_email_error = ?
+         WHERE login = ?`,
+        [sentAt, error, login],
       )
     },
 
@@ -138,7 +181,7 @@ export function createAccessStore(dbPath: string): AccessStore {
     listByStatus(status: AccessStatus): AccessEntry[] {
       const rows = db
         .query(
-          'SELECT login, status, source, requested_at, decided_at, decided_by, last_seen_at FROM user_access WHERE status = ? ORDER BY requested_at DESC, decided_at DESC',
+          `SELECT ${COLUMNS} FROM user_access WHERE status = ? ORDER BY requested_at DESC, decided_at DESC`,
         )
         .all(status) as Record<string, unknown>[]
       return rows.map(rowToEntry)

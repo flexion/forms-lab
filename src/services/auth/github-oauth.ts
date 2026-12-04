@@ -1,7 +1,23 @@
+/**
+ * The fields of GitHub's `/user` response that we use. The response holds
+ * more (plan, 2FA status, private repo counts); only these public,
+ * person-describing fields are ever stored.
+ */
 export interface GitHubUser {
   login: string
-  name: string
+  /** GitHub allows an empty display name; callers fall back to `login`. */
+  name: string | null
   avatar_url: string
+  id?: number | null
+  company?: string | null
+  location?: string | null
+  blog?: string | null
+  bio?: string | null
+  /** Public profile email — not verified by us; see `fetchUserEmails`. */
+  email?: string | null
+  twitter_username?: string | null
+  html_url?: string | null
+  created_at?: string | null
 }
 
 export async function exchangeCodeForToken(

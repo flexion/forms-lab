@@ -25,7 +25,7 @@ export { ConfidenceBadge } from '../../../../design-system/components/flex-confi
 // ---------------------------------------------------------------------------
 
 export const ProfilePage: FC<{
-  user: UserProfile
+  user: Pick<UserProfile, 'login' | 'name' | 'avatarUrl'>
   projects: ProjectIndex[]
   currentUser: SessionUser | null
 }> = ({ user, projects, currentUser }) => {
