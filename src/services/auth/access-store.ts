@@ -29,6 +29,8 @@ export const LAST_SEEN_THROTTLE_SECONDS = 15 * 60
 export interface AccessStore {
   get(login: string): AccessEntry | null
   requestAccess(login: string, note?: string | null): void
+  /** Replace the note of a pending request; approved and revoked rows are untouched. */
+  updateNote(login: string, note: string | null): void
   approve(login: string, decidedBy: string): void
   deny(login: string, decidedBy: string): void
   revoke(login: string, decidedBy: string): void
@@ -115,6 +117,13 @@ export function createAccessStore(dbPath: string): AccessStore {
          VALUES (?, 'pending', 'request', ?, ?)
          ON CONFLICT(login) DO NOTHING`,
         [login, now, note ?? null],
+      )
+    },
+
+    updateNote(login: string, note: string | null): void {
+      db.run(
+        `UPDATE user_access SET note = ? WHERE login = ? AND status = 'pending'`,
+        [note, login],
       )
     },
 

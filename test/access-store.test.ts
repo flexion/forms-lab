@@ -130,6 +130,36 @@ describe('AccessStore', () => {
     expect(store.get('octocat')?.note).toBe('first')
   })
 
+  it('updateNote changes the note of a pending request only', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat', 'first')
+    const before = store.get('octocat')
+    store.updateNote('octocat', 'second')
+    expect(store.get('octocat')?.note).toBe('second')
+    expect(store.get('octocat')?.requestedAt).toBe(before?.requestedAt)
+    store.updateNote('octocat', null)
+    expect(store.get('octocat')?.note).toBeNull()
+    expect(store.get('octocat')?.status).toBe('pending')
+  })
+
+  it('updateNote leaves approved and revoked rows untouched', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('approved1', 'kept')
+    store.approve('approved1', 'admin1')
+    store.requestAccess('revoked1', 'kept')
+    store.deny('revoked1', 'admin1')
+
+    store.updateNote('approved1', 'changed')
+    store.updateNote('revoked1', 'changed')
+    store.updateNote('nobody', 'changed')
+
+    expect(store.get('approved1')?.note).toBe('kept')
+    expect(store.get('approved1')?.status).toBe('approved')
+    expect(store.get('revoked1')?.note).toBe('kept')
+    expect(store.get('revoked1')?.status).toBe('revoked')
+    expect(store.get('nobody')).toBeNull()
+  })
+
   it('records approval email success and failure, each clearing the other', () => {
     const store = createAccessStore(TEST_DB)
     store.requestAccess('octocat')
