@@ -173,6 +173,49 @@ if (domain) {
 	})
 }
 
+// Outbound email via SES (only when domain is configured).
+// The app sends approval emails from noreply@<domain> (see EMAIL_FROM in
+// infrastructure/nixos/modules/deploy.nix). Easy DKIM: SES generates three
+// tokens; each becomes a CNAME in the hosted zone. New accounts start in the
+// SES sandbox — leaving it is a manual support request (see
+// catalog/architecture/deployment.md, "Outbound email").
+let emailIdentity: aws.sesv2.EmailIdentity | undefined
+if (domain && zone) {
+	const hostedZone = zone
+	emailIdentity = new aws.sesv2.EmailIdentity('forms-lab-email', {
+		emailIdentity: domain,
+		tags: { Name: 'forms-lab' },
+	})
+
+	const dkimTokens = emailIdentity.dkimSigningAttributes.tokens
+	for (let i = 0; i < 3; i++) {
+		const token = dkimTokens.apply((tokens) => tokens[i])
+		new aws.route53.Record(`forms-lab-dkim-${i}`, {
+			zoneId: hostedZone.zoneId,
+			name: pulumi.interpolate`${token}._domainkey.${domain}`,
+			type: 'CNAME',
+			ttl: 1800,
+			records: [pulumi.interpolate`${token}.dkim.amazonses.com`],
+		})
+	}
+
+	new aws.iam.RolePolicy('forms-lab-ses-send', {
+		role: role.id,
+		policy: emailIdentity.arn.apply((identityArn) =>
+			JSON.stringify({
+				Version: '2012-10-17',
+				Statement: [
+					{
+						Effect: 'Allow',
+						Action: ['ses:SendEmail'],
+						Resource: [identityArn],
+					},
+				],
+			}),
+		),
+	})
+}
+
 // Outputs
 export const instanceId = instance.id
 export const publicIp = eip.publicIp
@@ -180,3 +223,6 @@ export const hostname = eip.publicDns
 export const sshCommand = pulumi.interpolate`ssh root@${eip.publicDns}`
 export const nameServers = zone?.nameServers
 export const domainName = domain
+export const emailIdentityArn = emailIdentity?.arn
+export const emailSendingDomain = emailIdentity?.emailIdentity
+export const emailDkimStatus = emailIdentity?.dkimSigningAttributes.status
