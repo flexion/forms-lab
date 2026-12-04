@@ -25,7 +25,7 @@ let
       # Notify via the notification service
       ${pkgs.curl}/bin/curl -s -X POST http://localhost:9001/event \
         -H "Content-Type: application/json" \
-        -d "{\"type\":\"deploy.nixos-changed\",\"title\":\"NixOS config changed in $SHA\",\"status\":\"warning\",\"details\":\"Manual apply required: bun run cli nixos apply\"}" \
+        -d "{\"type\":\"deploy.nixos-changed\",\"title\":\"NixOS config changed in $SHA\",\"status\":\"failure\",\"details\":\"Manual apply required: bun run cli nixos apply\"}" \
         || true
     else
       echo "No NixOS config changes"

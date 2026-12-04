@@ -151,6 +151,9 @@ export async function nixos(args: string[]): Promise<number> {
           `git config --global --add safe.directory ${worktree} 2>/dev/null || true`,
           `cd ${worktree}`,
           `nixos-rebuild switch --flake ./infrastructure/nixos#${flakeTarget}`,
+          // Record the applied config in /etc/nixos: forms-lab-deploy-main
+          // diffs against it to decide whether a manual apply is pending.
+          `cp -rT ./infrastructure/nixos /etc/nixos`,
         ].join(' && '),
       )
 
