@@ -340,6 +340,39 @@ describe('Auth Routes', () => {
       )
     })
 
+    it('pending requesters: refreshes profile and emails at sign-in', async () => {
+      // Requests made before this story have no emails on file; the next
+      // sign-in must fill them in so approval can email the requester.
+      process.env.ALLOWED_USERS = 'someoneelse'
+      const outsideEmails: GitHubEmail[] = [
+        {
+          email: 'person@example.com',
+          primary: true,
+          verified: true,
+          visibility: null,
+        },
+      ]
+      mockAccessStore.get = mock(() => ({
+        login: 'person',
+        status: 'pending',
+        source: 'request',
+        requestedAt: 1,
+        decidedAt: null,
+        decidedBy: null,
+        note: null,
+        approvalEmailSentAt: null,
+        approvalEmailError: null,
+      })) as unknown as AccessStore['get']
+      mockGitHub(fullUser, outsideEmails)
+      const res = await signIn()
+      expect(res.headers.get('Location')).toBe('/auth/access-pending')
+      expect(mockAccessStore.setApproved).not.toHaveBeenCalled()
+      expect(mockUserStore.saveGitHubProfile).toHaveBeenCalledWith(
+        fullUser,
+        outsideEmails,
+      )
+    })
+
     it('saves with empty emails when the emails fetch fails', async () => {
       process.env.ALLOWED_USERS = 'person'
       mockGitHub(fullUser, emails)
