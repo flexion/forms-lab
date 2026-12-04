@@ -20,10 +20,34 @@ export const RequestAccessPage: FC<{ user: SessionUser | null }> = ({
       You don't currently have access to Forms Lab. Click below to request
       access from an administrator.
     </p>
-    <form method="post" action={resolveUrl('/auth/request-access')}>
-      <button type="submit" class="flex-button">
-        Request Access
-      </button>
+    <form
+      class="l-stack"
+      method="post"
+      action={resolveUrl('/auth/request-access')}
+    >
+      <div class="l-stack" style="--stack-space: var(--flex-space-xs)">
+        <label class="flex-label" for="request-access-note">
+          Tell us a little about yourself
+          <span class="flex-label__optional"> (optional)</span>
+        </label>
+        <span class="flex-hint" id="request-access-note-hint">
+          Where you work, who sent you our way, what you'd like to try —
+          whatever helps us say yes faster.
+        </span>
+        <textarea
+          class="flex-textarea"
+          id="request-access-note"
+          name="note"
+          rows={4}
+          maxlength={1000}
+          aria-describedby="request-access-note-hint"
+        />
+      </div>
+      <div>
+        <button type="submit" class="flex-button">
+          Request Access
+        </button>
+      </div>
     </form>
   </div>
 )

@@ -54,8 +54,6 @@ export function createOwnerRoutes(
       login: owner,
       name: owner,
       avatarUrl: '',
-      createdAt: 0,
-      updatedAt: 0,
     }
 
     return c.html(

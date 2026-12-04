@@ -6,10 +6,22 @@ const STATUS_COLORS: Record<string, string> = {
   info: '#6c757d',
 }
 
+/**
+ * Escape text for Slack mrkdwn. Slack treats `<...>` as control sequences
+ * (`<!channel>`, `<@user>`, `<url|label>`), so user-controlled text must
+ * have `&`, `<` and `>` replaced by their HTML entities.
+ * https://api.slack.com/reference/surfaces/formatting#escaping
+ */
+export function escapeSlackText(text: string): string {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+}
+
 export function formatSlackMessage(event: NotifyEvent): object {
+  const title = escapeSlackText(event.title)
+  // The url is built by our services, not users; it is the link target.
   const titleText = event.url
-    ? `*[${event.type}]* <${event.url}|${event.title}>`
-    : `*[${event.type}]* ${event.title}`
+    ? `*[${event.type}]* <${event.url}|${title}>`
+    : `*[${event.type}]* ${title}`
 
   const blocks: object[] = [
     {
@@ -27,7 +39,7 @@ export function formatSlackMessage(event: NotifyEvent): object {
       elements: [
         {
           type: 'mrkdwn',
-          text: event.details,
+          text: escapeSlackText(event.details),
         },
       ],
     })
