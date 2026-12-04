@@ -23,6 +23,10 @@ export interface AdminUserRow {
   decidedBy: string | null
   contactEmail: AdminEmailView | null
   otherEmails: AdminEmailView[]
+  bio: string | null
+  /** `href` is null when the value isn't safe to link; shown as text. */
+  publicEmail: { label: string; href: string | null } | null
+  socialHandle: { label: string; href: string | null } | null
   company: string | null
   location: string | null
   /** `href` is null when the value isn't a safe http(s) URL; shown as text. */
@@ -94,6 +98,43 @@ const ContactDetails: FC<{ user: AdminUserRow }> = ({ user: u }) => (
                   </li>
                 ))}
               </ul>
+            </dd>
+          </>
+        )}
+        {u.bio && (
+          <>
+            <dt>Bio</dt>
+            <dd>{u.bio}</dd>
+          </>
+        )}
+        {u.publicEmail && (
+          <>
+            <dt>Public email</dt>
+            <dd>
+              {u.publicEmail.href ? (
+                <a href={u.publicEmail.href} rel="noopener noreferrer nofollow">
+                  {u.publicEmail.label}
+                </a>
+              ) : (
+                u.publicEmail.label
+              )}
+            </dd>
+          </>
+        )}
+        {u.socialHandle && (
+          <>
+            <dt>X / Twitter</dt>
+            <dd>
+              {u.socialHandle.href ? (
+                <a
+                  href={u.socialHandle.href}
+                  rel="noopener noreferrer nofollow"
+                >
+                  {u.socialHandle.label}
+                </a>
+              ) : (
+                u.socialHandle.label
+              )}
             </dd>
           </>
         )}

@@ -82,6 +82,9 @@ export function toAdminUserRow(
     otherEmails: (profile?.emails ?? [])
       .filter((e) => e.email !== contact)
       .map(emailView),
+    bio: profile?.bio?.trim() || null,
+    publicEmail: linkableEmail(profile?.publicEmail ?? null),
+    socialHandle: socialHandleView(profile?.twitterUsername ?? null),
     company: profile?.company || null,
     location: profile?.location || null,
     blog: blog ? { label: blog, href: safeWebUrl(blog) } : null,
@@ -90,4 +93,27 @@ export function toAdminUserRow(
     note: entry.note,
     approvalEmail: approvalEmailStatus(entry),
   }
+}
+
+/**
+ * GitHub's public profile email, linked as mailto only when it is a plain
+ * address (no spaces or query characters that could add mailto headers).
+ */
+function linkableEmail(
+  email: string | null,
+): { label: string; href: string | null } | null {
+  const value = email?.trim()
+  if (!value) return null
+  const plain = /^[^\s@?&#]+@[^\s@?&#]+$/.test(value)
+  return { label: value, href: plain ? `mailto:${value}` : null }
+}
+
+/** GitHub's `twitter_username`, linked only when it is a valid X handle. */
+function socialHandleView(
+  handle: string | null,
+): { label: string; href: string | null } | null {
+  const value = handle?.trim().replace(/^@/, '')
+  if (!value) return null
+  const valid = /^[A-Za-z0-9_]{1,15}$/.test(value)
+  return { label: `@${value}`, href: valid ? `https://x.com/${value}` : null }
 }

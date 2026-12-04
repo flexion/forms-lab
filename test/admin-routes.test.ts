@@ -91,9 +91,9 @@ function saveRequesterProfile(
       company: 'Acme Agency',
       location: 'Springfield',
       blog: 'pat.example.org',
-      bio: null,
-      email: null,
-      twitter_username: null,
+      bio: 'Product designer for public benefits.',
+      email: 'pat.public@example.com',
+      twitter_username: 'pat_designs',
       html_url: `https://github.com/${login}`,
       created_at: '2015-06-01T00:00:00Z',
     },
@@ -375,6 +375,9 @@ describe('Admin Routes', () => {
       expect(html).toContain('href="https://pat.example.org"')
       expect(html).toContain('href="https://github.com/pendinguser"')
       expect(html).toContain('2015')
+      expect(html).toContain('Product designer for public benefits.')
+      expect(html).toContain('href="mailto:pat.public@example.com"')
+      expect(html).toContain('href="https://x.com/pat_designs"')
       expect(html).toContain('I work on benefits forms.')
     })
 
