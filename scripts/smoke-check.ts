@@ -37,9 +37,9 @@ const checks: Check[] = [
     },
   },
   {
-    name: 'Auth guard protects /projects',
+    name: 'Auth guard protects /new',
     async run() {
-      const res = await fetch(`${baseUrl}/projects`, { redirect: 'manual' })
+      const res = await fetch(`${baseUrl}/new`, { redirect: 'manual' })
       if (res.status !== 302) throw new Error(`Expected 302, got ${res.status}`)
       const location = res.headers.get('Location') ?? ''
       if (!location.includes('/auth/signin'))
