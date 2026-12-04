@@ -246,6 +246,19 @@ describe('formatSlackMessage escaping', () => {
     )
   })
 
+  it('escapes access.request-updated events the same way', () => {
+    const msg = formatSlackMessage({
+      ...event,
+      type: 'access.request-updated',
+    }) as Msg
+    const details = msg.attachments[0].blocks.filter(
+      (b) => b.type === 'context',
+    )[0]
+    expect(details.elements?.[0].text).toBe(
+      'Note: &lt;!here&gt; 1 &lt; 2 &amp;&amp; 3 &gt; 2 &lt;@U123&gt;',
+    )
+  })
+
   it('keeps the url link working while escaping its label', () => {
     const msg = formatSlackMessage({
       ...event,
