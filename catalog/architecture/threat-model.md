@@ -163,7 +163,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 
 ### Browser to Hono application (authentication)
 
-**What crosses:** OAuth authorization codes, encrypted session cookies, user identity information (login, display name, avatar URL). Approved users' authenticated requests also update a throttled `user_access.last_seen_at` timestamp.
+**What crosses:** OAuth authorization codes, encrypted session cookies, user identity information (login, display name, avatar URL). At every sign-in the callback also reads the user's GitHub email addresses (with primary/verified flags) and an allowlist of public profile fields (company, location, blog, bio, public email, Twitter username, profile URL, account creation date), and persists them. Access requesters may submit an optional free-text note (max 1000 characters) with their request. Approved users' authenticated requests also update a throttled `user_access.last_seen_at` timestamp.
 
 **Threats:**
 - **Session hijacking** -- stolen session cookies used to impersonate authenticated users.
@@ -174,6 +174,9 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - **Open redirect** -- attacker crafts sign-in URL with `returnTo` pointing to external site.
 - **Session fixation** -- attacker sets a known session cookie before user authenticates.
 - **Authentication mistaken for authorization** -- a valid session cookie held by a GitHub user who is *not* approved. The request-access flow deliberately issues a temporary session to unapproved requesters so the request page knows who they are, and revoked users may still hold cookies minted before revocation. Until 2026-12-04 the session reader set `user` for any decryptable cookie and the approval check lived only in `requireAuth(accessStore)` on `/admin/*`, `/new`, `/settings` and top-level `/forms`. Routes that checked only `user` presence or ownership — `POST /:owner/:slug/fork` (then edit/authoring routes on the fork, which run paid LLM pipelines), `POST /:owner/:slug/compare/:range/comments`, and the project-scoped `/:owner/:slug/forms/*` router (mounted without an access store) — admitted pending, revoked and no-entry users.
+- **Personal data at rest** -- email addresses, profile details and request notes stored in the per-deployment SQLite database could be exposed by a host compromise, a leaked backup, or an admin page bug.
+- **Stored XSS / markup injection via user-controlled text** -- the request note, display name, company and other profile fields are attacker-controlled (any GitHub user can sign in and request access) and are shown to admins on `/admin/users` and in Slack.
+- **Script URLs in profile links** -- GitHub's `blog` field is free text; rendered as an `href` it could carry a `javascript:` URL.
 - **Admin-visible activity data about external users** -- `/admin/users` shows, for each approved user (including external, non-Flexion users), last sign-in (`users.updated_at`), last active (latest of `user_access.last_seen_at`, sign-in and activity-log events), project count, and all-time AI call count and estimated cost. This is personal data about third-party users; exposure beyond admins, or retention beyond its purpose, would be a privacy harm.
 
 **Mitigations:**
@@ -186,8 +189,33 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - `last_seen_at` is written only by `sessionReader` for an `approved` access row (never pending, revoked, no-row or env-fallback sessions), at most once per user per 15 minutes (`LAST_SEEN_THROTTLE_SECONDS`, enforced in the `UPDATE ... WHERE`); a user can only update their own value, write failures never fail the request, and it is cleared on revoke/deny. There is deliberately no page-view or clickstream logging -- a single "most recent" timestamp and aggregates only. The engagement columns render only on `/admin/users`, behind `requireAuth()` and `requireAdmin()` (`ADMIN_USERS`); GitHub-sourced names and logins are rendered as escaped JSX text. Covered by `test/access-store.test.ts`, `test/auth-middleware.test.ts`, `test/admin-routes.test.ts` and `test/admin-engagement.test.ts`.
 - Sign-out is POST-only (form submission), preventing GET-based CSRF. SameSite=Lax prevents cross-origin POST cookie sending.
 - Session cookie is only created after successful OAuth callback with a fresh random IV, so pre-set cookies are simply invalid.
+- Profile fields are allowlisted rather than storing the raw `/user` payload, so account-internal data (plan, 2FA status, private repo counts) is never persisted. Emails are replaced wholesale at each sign-in, so removed addresses disappear.
+- The admin page renders all user-controlled text through Hono JSX, which escapes it; the note is shown as plain text with `white-space: pre-line` (no raw HTML anywhere). The `blog` value is only linked when it parses as an `http(s)` URL; anything else is shown as text. The GitHub profile link is used only when it starts with `https://github.com/`.
+- Slack notifications escape `&`, `<` and `>` in user-supplied text (note, name, company), so it cannot produce `<!channel>` pings or disguised links.
+- The note is never included in outbound email (see "Hono application to SES").
+- `/admin/users` and its actions require an admin (`requireAdmin`); state changes are POST-only under `SameSite=Lax` cookies.
 
-**Residual risk:** The `returnTo` parameter is not validated against a whitelist of internal paths -- an attacker could craft a sign-in link that redirects to an external site after authentication. Mitigation: validate that `returnTo` starts with `/` and does not contain `//` or protocol schemes. No server-side session revocation -- sessions rely on cookie expiry (7 days). No PKCE in the OAuth flow (GitHub OAuth Apps do not support PKCE; only GitHub Apps do). No rate limiting on the OAuth callback endpoint beyond GitHub's own rate limits. `sign_in` activity events, `users.updated_at` and AI-usage records have no retention limit and are kept after revoke/deny; each branch deployment keeps its own copy.
+**Residual risk:** The `returnTo` parameter is not validated against a whitelist of internal paths -- an attacker could craft a sign-in link that redirects to an external site after authentication. Mitigation: validate that `returnTo` starts with `/` and does not contain `//` or protocol schemes. No server-side session revocation -- sessions rely on cookie expiry (7 days). No PKCE in the OAuth flow (GitHub OAuth Apps do not support PKCE; only GitHub Apps do). No rate limiting on the OAuth callback endpoint beyond GitHub's own rate limits. Contact details and notes are kept indefinitely: there is no retention or deletion policy for denied or revoked users, and the database holds them in plain text (follow-up). Any signed-in GitHub user can create a pending request with a note, so the admin page can be spammed; there is no rate limit on access requests. `sign_in` activity events, `users.updated_at` and AI-usage records have no retention limit and are kept after revoke/deny; each branch deployment keeps its own copy.
+
+### Hono application to SES (outbound email)
+
+**What crosses:** When an admin approves an access request, the app sends one email through Amazon SES (`@aws-sdk/client-sesv2`, isolated to `src/services/email/ses-sender.ts`) to the requester's stored contact address, using the EC2 instance role's credentials. The message carries the requester's display name and login and a link to the deployment.
+
+**Threats:**
+- **Mail to arbitrary recipients** -- an attacker uses the approve action to send mail to addresses they choose (spam or phishing relay).
+- **Content injection** -- user-controlled text (name, note) placed into an email to phish the recipient or inject HTML.
+- **Credential misuse** -- the instance role's SES permission is used to send other mail from the domain.
+- **Spoofing the sender domain** -- third parties send mail claiming to be from the Forms Lab domain.
+- **Send failure blocks access** -- SES errors or throttling prevent a user from being approved.
+
+**Mitigations:**
+- The recipient is always the requester's stored **verified** GitHub address (primary verified, else first verified), never a form-supplied value. The approve route takes only a login, and sends only when that login had a pending or revoked access entry that this request approves; unknown or already-approved logins get no mail.
+- Content is a fixed template (`renderAccessApprovedEmail`). Only the display name, login, deployment name and deployment URL are interpolated; all are HTML-escaped in the HTML part. The free-text note is never put in outbound mail.
+- The IAM policy grants only `ses:SendEmail` on the one SES domain identity, provisioned by Pulumi. Easy DKIM records are published in Route53 so receivers can authenticate the domain.
+- Only `main` sends mail: branch deployments omit `EMAIL_FROM` and use a logging sender that sends nothing.
+- `send` never throws; approval is committed before sending, and the outcome (`sentAt` or an error reason) is recorded on the access entry and shown on the admin page.
+
+**Residual risk:** The SES account starts in the sandbox, where mail only reaches verified recipients; leaving it is a manual AWS support request, and until then most approval emails fail with a recorded error. No SPF or DMARC record is published yet, so DKIM alone authenticates the domain. A compromised host can send mail as the domain within SES quotas. Requester email addresses are disclosed to AWS SES as a processor.
 
 ### Hono application to LLM (form shaping)
 
@@ -276,6 +304,11 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | Unapproved/revoked session used as authorization | Browser-Hono Auth | High | High | Central approval check in `sessionReader`; requesters exposed only to auth pages | Mitigated |
 | Over-exposure/retention of external users' activity data | Browser-Hono Auth | Low | Medium | Admin-only view (requireAuth + requireAdmin), single throttled timestamp cleared on revoke, no clickstream | Partially mitigated |
 | Open redirect via returnTo | Browser-Hono Auth | Low | Medium | None -- returnTo not validated | Unmitigated |
+| Stored XSS via request note or profile fields | Browser-Hono Auth | Medium | High | JSX escaping on admin page, Slack escaping, http(s)-only links | Mitigated |
+| Contact data kept for denied/revoked users | Browser-Hono Auth | Certain | Medium | None -- no retention policy yet | Accepted (follow-up) |
+| Approval email to arbitrary recipient | Hono-SES | Low | Medium | Recipient is stored verified address; admin-only POST; fixed template | Mitigated |
+| SES credential misuse | Hono-SES | Low | Medium | IAM scoped to `ses:SendEmail` on one identity | Partially mitigated |
+| Approval emails undelivered (SES sandbox) | Hono-SES | Certain | Low | Outcome recorded and shown to admin; manual sandbox exit | Accepted |
 | Prompt injection via form labels | Hono-LLM (form shaping) | Medium | Medium | Output validation, Zod schema enforcement | Partially mitigated |
 | FormSpec metadata leakage | Hono-LLM (form shaping) | Certain | Low | HTTPS, LLM provider data policies | Accepted |
 | Unauthorized FormSpec mutation | Hono-LLM (form shaping) | Low | High | requireAuth + requireOwner middleware | Mitigated |
@@ -309,6 +342,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | 2026-04-18 | Story 7 | Added PDF output trust boundary for completed PDF download. Threats: unauthorized access, field mapping tampering. Both mitigated. |
 | 2026-05-02 | PR #122 | Updated secrets management references from sops-nix to AWS Secrets Manager. Updated residual risk for secrets to reflect IAM role fetch pattern and .env files on disk. |
 | 2026-12-04 | fix/auth-require-approved | Authentication boundary: documented a live hole where any valid session cookie (pending requesters, revoked users, users with no access entry) passed `user`-presence and ownership checks on fork, compare comments and project-scoped form routes. Fixed centrally: `sessionReader(accessStore)` sets `user` only for approved users and exposes others as `requester` for the request-access pages; revoked cookies are cleared. |
+| 2026-12-04 | #142 | Added "Hono application to SES (outbound email)" boundary for approval emails. Updated authentication boundary for stored GitHub emails, profile details and the free-text request note (escaping on admin page and Slack, never in email). Added residual risk: no retention policy for denied/revoked users. |
 | 2026-12-07 | #145 | Authentication boundary: added throttled `user_access.last_seen_at` (approved users only, cleared on revoke/deny) and admin-only engagement columns on `/admin/users` (last sign-in, last active, projects, AI calls/cost, "Approved, not yet returned"). New personal data about external users; no clickstream logging. Noted unbounded retention of activity-log data as residual risk. |
 
 ## Sources
@@ -319,3 +353,4 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - [Caddy reverse proxy decision](../decisions/infrastructure/caddy-reverse-proxy.md)
 - [GitHub webhook deploys decision](../decisions/infrastructure/github-webhook-deploys.md)
 - [Nix-built processes decision](../decisions/infrastructure/nix-built-processes.md)
+- [Story #142 design: access request contact details and approval email](https://github.com/flexion/forms-lab/blob/main/notes/story-142-access-request-contact-details/design.md)
