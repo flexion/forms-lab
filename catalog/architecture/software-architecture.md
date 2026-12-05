@@ -85,6 +85,7 @@ Core domain services. Each service directory has a `types.ts` (P3) and one or mo
 - **`deployment/`** — GitHub API client and deployment metadata (branch state, commit info, PR status).
 - **`forms/`** — Form resolution, validation, navigation, sessions, and submission. Internally contains sub-modules (`comparison/`, `filling-agent/`, `filling/`, `review/`, `shaping/`) that are implementation details; external callers see only the public interface at `services/forms/index.ts`. Shaping uses LLM-assisted commands with an atomic batch executor; each accepted batch produces one git commit plus a structured entry in the shaping log. See the [command-based shaping decision](../decisions/architecture/command-based-shaping.md).
 - **`form-documents/`** — PDF → structured spec extraction pipeline. Uses Bedrock (Claude) to parse PDFs into `DataCollectionSpec`s, plus AcroForm field mapping and filling.
+- **`email/`** — Outbound email to users (e.g. "your access was approved"). `EmailSender` interface with an Amazon SES implementation and a logging stand-in used when `EMAIL_FROM` is unset. Separate from `notifications/`, which alerts operators via Slack.
 - **`evaluation/`** — Evaluation harness and LLM-as-judge kinds for scoring extraction and shaping output against fixtures.
 - **`extraction/`** — Pluggable PDF extractor registry, enabling variant selection for evaluation and deployment.
 - **`notifications/`** — Notification event types and Slack client used by the deploy pipeline.
@@ -139,7 +140,7 @@ Neither choice is wrong. What matters is that the choice is explicit. Drifting i
 
 **Current state:**
 
-- **Isolated:** USWDS (design-system only), Bedrock (`services/form-documents/`, `services/forms/shaping/`, `services/forms/filling-agent/`, `services/evaluation/` only), AI SDK tool-use (`services/form-documents/` and `services/forms/shaping/` only), `bun:sqlite` (`services/storage/`, `services/auth/user-store.ts` only), git CLI (`services/projects/form-project-repo.ts` only), `markdown-it` (`services/content/markdown.ts` only)
+- **Isolated:** USWDS (design-system only), Bedrock (`services/form-documents/`, `services/forms/shaping/`, `services/forms/filling-agent/`, `services/evaluation/` only), AI SDK tool-use (`services/form-documents/` and `services/forms/shaping/` only), `bun:sqlite` (`services/storage/`, `services/auth/user-store.ts` only), git CLI (`services/projects/form-project-repo.ts` only), `markdown-it` (`services/content/markdown.ts` only), AWS SES SDK `@aws-sdk/client-sesv2` (`services/email/ses-sender.ts` only)
 - **Embraced:** `hono/jsx` (design-system components), Hono routing (entrypoints), Bun (runtime)
 
 When adding a new dependency, note the choice in the commit or ADR that introduces it. Future axes of change are cheaper to plan for when they're visible.

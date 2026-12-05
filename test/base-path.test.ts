@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test'
-import { getBasePath, resolveUrl } from '../src/shared/base-path'
+import {
+  getBasePath,
+  getDeploymentName,
+  resolveUrl,
+} from '../src/shared/base-path'
 
 describe('getBasePath', () => {
   const originalEnv = process.env.BASE_PATH
@@ -90,5 +94,24 @@ describe('resolveUrl', () => {
     expect(resolveUrl('/catalog/design-system')).toBe(
       '/main/catalog/design-system',
     )
+  })
+})
+
+describe('getDeploymentName', () => {
+  const originalEnv = process.env.BASE_PATH
+
+  afterEach(() => {
+    if (originalEnv === undefined) delete process.env.BASE_PATH
+    else process.env.BASE_PATH = originalEnv
+  })
+
+  it('returns "root" when there is no base path', () => {
+    delete process.env.BASE_PATH
+    expect(getDeploymentName()).toBe('root')
+  })
+
+  it('returns the base path without slashes', () => {
+    process.env.BASE_PATH = '/story-142/'
+    expect(getDeploymentName()).toBe('story-142')
   })
 })

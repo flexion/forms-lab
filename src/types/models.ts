@@ -247,4 +247,25 @@ export interface UserProfile {
   avatarUrl: string
   createdAt: number
   updatedAt: number
+  githubId: number | null
+  company: string | null
+  location: string | null
+  blog: string | null
+  bio: string | null
+  /** Public profile email from GitHub (unverified by us). */
+  publicEmail: string | null
+  twitterUsername: string | null
+  htmlUrl: string | null
+  /** GitHub account creation time as GitHub reported it (ISO string). */
+  githubCreatedAt: string | number | null
+  /** All addresses from GitHub `/user/emails`, replaced at each sign-in. */
+  emails: UserEmail[]
+}
+
+/** One GitHub email address with its flags. */
+export interface UserEmail {
+  email: string
+  primary: boolean
+  verified: boolean
+  visibility: string | null
 }
