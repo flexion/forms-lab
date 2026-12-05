@@ -6,7 +6,7 @@
 |-------|--------|--------|----------|---------|
 | #9 Carlos completes complex sections through conversation | story-9/conversational-sections | in-progress | .worktrees/story-9-conversational-sections | 2026-04-18 |
 | #9 UX fixes (live field updates, loading, context) | story-9/ux-fixes | pr-open ([#83](https://github.com/flexion/forms-lab/pull/83)) | main repo checkout | 2026-04-19 |
-| #142 Capture requester contact details and email approval notifications | story-142/access-request-contact-details | pr-open (stacked on #143) | .worktrees/story-142-access-request-contact-details | 2026-12-04 |
+| #142 Capture requester contact details and email approval notifications | story-142/access-request-contact-details | pr-open (#144) | .worktrees/story-142-access-request-contact-details | 2026-12-04 |
 
 ## Landed
 
