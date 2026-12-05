@@ -8,7 +8,6 @@ import { FormPageView } from '../../../../design-system/components/flex-form-pag
 import { FormReview } from '../../../../design-system/components/flex-form-review'
 import { Layout } from '../../../../design-system/components/flex-layout'
 import { PreviewBanner } from '../../../../design-system/components/flex-preview-banner'
-import type { AccessStore } from '../../../../services/auth'
 import type { DataCollectionSpec } from '../../../../services/data-collection'
 import type { FieldMapping } from '../../../../services/form-documents'
 import { fillPdf } from '../../../../services/form-documents'
@@ -82,7 +81,6 @@ interface FormRouterDeps {
     specId: string,
     specVersion: string,
   ) => Promise<FieldMapping | null>
-  accessStore?: AccessStore
   /** Resolves owner/slug from route context. Routes use
    *  project-scoped URL shapes (/:owner/:slug/forms/...). */
   resolveOwnerSlug?: (c: Context) => { owner: string; slug: string }
@@ -182,7 +180,7 @@ export function createFormRouter(deps: FormRouterDeps) {
   }
 
   // All form routes require authentication
-  forms.use('*', requireAuth(deps.accessStore))
+  forms.use('*', requireAuth())
 
   // Forms index — only in legacy (non-project-scoped) mode.
   // In project-scoped mode, '/' is the form landing page.

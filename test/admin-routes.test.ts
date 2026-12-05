@@ -52,7 +52,9 @@ function buildApp() {
   process.env.SESSION_SECRET = SECRET
   process.env.ADMIN_USERS = 'adminuser'
 
-  app.use('*', sessionReader())
+  accessStore.setApproved('adminuser', 'admin')
+  accessStore.setApproved('regular', 'admin')
+  app.use('*', sessionReader(accessStore))
   app.route('/admin', createAdminRoutes(accessStore, userStore))
   return { app, accessStore, userStore }
 }

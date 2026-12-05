@@ -173,6 +173,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - **Privilege escalation** -- users gaining authoring access without proper GitHub repo permissions.
 - **Open redirect** -- attacker crafts sign-in URL with `returnTo` pointing to external site.
 - **Session fixation** -- attacker sets a known session cookie before user authenticates.
+- **Authentication mistaken for authorization** -- a valid session cookie held by a GitHub user who is *not* approved. The request-access flow deliberately issues a temporary session to unapproved requesters so the request page knows who they are, and revoked users may still hold cookies minted before revocation. Until 2026-12-04 the session reader set `user` for any decryptable cookie and the approval check lived only in `requireAuth(accessStore)` on `/admin/*`, `/new`, `/settings` and top-level `/forms`. Routes that checked only `user` presence or ownership — `POST /:owner/:slug/fork` (then edit/authoring routes on the fork, which run paid LLM pipelines), `POST /:owner/:slug/compare/:range/comments`, and the project-scoped `/:owner/:slug/forms/*` router (mounted without an access store) — admitted pending, revoked and no-entry users.
 
 **Mitigations:**
 - Session cookies use AES-GCM encryption with PBKDF2-derived key (100k iterations, SHA-256) and random 12-byte IV per session. Cookie attributes: `HttpOnly`, `SameSite=Lax`, 7-day max-age. `Secure` flag set in production.
@@ -180,6 +181,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - OAuth state parameter carries `returnTo` path as JSON. Authorization codes are exchanged server-to-server with client secret.
 - Authorization checks verify GitHub repo write/admin permission via collaborator API -- authentication alone is insufficient.
 - Public routes include `/` (landing), `/:owner` (profile), `/:owner/:slug` (project overview), `/:owner/:slug/{tree,blob,commits,commit}/*` (git browsing), `/catalog/*`, `/health`, `/static/*`, and `/git/*`. Routes that mutate state (`/new`, `/:owner/:slug/settings`, `/:owner/:slug/fork`) require auth. Ownership is additionally enforced at the service layer for mutations — see "Hono application to ProjectService" above.
+- Access is resolved centrally, once per request, by `sessionReader(accessStore)`: after decrypting the cookie it looks up the user's access entry. Only an `approved` entry populates `c.get('user')`, so every route that checks `user` is approval-gated by default. A pending or no-entry session is exposed only as `c.get('requester')`, which only the request-access auth pages read; everywhere else the requester appears signed out. A revoked user's cookie is deleted. The one exception for a missing entry is a login in `ALLOWED_USERS`: those are approved at sign-in, but each deployment has its own access database, so a cookie minted on another branch can arrive before the row exists; the env allowlist is treated as authoritative for them. `ALLOWED_EMAIL_DOMAINS` users cannot be re-verified without an OAuth token, so on a deployment with no row they appear signed out until they sign in there. `requireAuth()` now only checks for an approved `user`. Covered by `test/auth-approval-gate.test.ts`, `test/auth-middleware.test.ts` and `test/server.test.ts`.
 - Sign-out is POST-only (form submission), preventing GET-based CSRF. SameSite=Lax prevents cross-origin POST cookie sending.
 - Session cookie is only created after successful OAuth callback with a fresh random IV, so pre-set cookies are simply invalid.
 
@@ -269,6 +271,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | Command injection in deploy | Webhook-Deploy | Low | Critical | HMAC verification, quoted variables, Nix packaging | Partially mitigated |
 | Repository compromise | Webhook-Deploy | Low | Critical | Branch protection, required reviews | Partially mitigated |
 | Session hijacking | Browser-Hono Auth | Medium | High | AES-GCM encrypted cookies, HttpOnly, SameSite=Lax | Mitigated |
+| Unapproved/revoked session used as authorization | Browser-Hono Auth | High | High | Central approval check in `sessionReader`; requesters exposed only to auth pages | Mitigated |
 | Open redirect via returnTo | Browser-Hono Auth | Low | Medium | None -- returnTo not validated | Unmitigated |
 | Prompt injection via form labels | Hono-LLM (form shaping) | Medium | Medium | Output validation, Zod schema enforcement | Partially mitigated |
 | FormSpec metadata leakage | Hono-LLM (form shaping) | Certain | Low | HTTPS, LLM provider data policies | Accepted |
@@ -302,6 +305,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | 2026-04-17 | Story 4 review + PR #54 | Updated shaping route references for unified `/edit/save` (single commit endpoint, `parentSha` optimistic-concurrency guard). Added refinement-loop abuse and refinement-feedback prompt-injection threats surfaced in story-4 code review. |
 | 2026-04-18 | Story 7 | Added PDF output trust boundary for completed PDF download. Threats: unauthorized access, field mapping tampering. Both mitigated. |
 | 2026-05-02 | PR #122 | Updated secrets management references from sops-nix to AWS Secrets Manager. Updated residual risk for secrets to reflect IAM role fetch pattern and .env files on disk. |
+| 2026-12-04 | fix/auth-require-approved | Authentication boundary: documented a live hole where any valid session cookie (pending requesters, revoked users, users with no access entry) passed `user`-presence and ownership checks on fork, compare comments and project-scoped form routes. Fixed centrally: `sessionReader(accessStore)` sets `user` only for approved users and exposes others as `requester` for the request-access pages; revoked cookies are cleared. |
 
 ## Sources
 

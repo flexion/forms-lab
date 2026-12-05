@@ -43,7 +43,7 @@ describe('Auth Routes', () => {
 
     // Create app
     app = new Hono()
-    app.use('*', sessionReader())
+    app.use('*', sessionReader(mockAccessStore))
     app.route('/auth', createAuthRoutes(mockUserStore, mockAccessStore))
   })
 
@@ -245,6 +245,20 @@ describe('Auth Routes', () => {
       const cookie = res.headers.get('Set-Cookie')
       expect(cookie).toContain(COOKIE_NAME)
       expect(cookie).toContain('Max-Age=0')
+    })
+  })
+
+  describe('GET /auth/request-access', () => {
+    it('shows an unapproved requester who they are signed in as', async () => {
+      const cookie = await encryptSession(
+        { login: 'outsider', name: 'Out Sider', avatarUrl: '' },
+        process.env.SESSION_SECRET as string,
+      )
+      const res = await app.request('/auth/request-access', {
+        headers: { Cookie: `${COOKIE_NAME}=${cookie}` },
+      })
+      expect(res.status).toBe(200)
+      expect(await res.text()).toContain('@outsider')
     })
   })
 
