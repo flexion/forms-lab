@@ -10,7 +10,15 @@ export interface AccessEntry {
   requestedAt: number | null
   decidedAt: number | null
   decidedBy: string | null
+  /** Most recent authenticated request (unix seconds), throttled. */
+  lastSeenAt: number | null
 }
+
+/**
+ * Minimum gap between `last_seen_at` writes for one user. "Last seen" is
+ * for answering "did they come back?", not for tracking individual visits.
+ */
+export const LAST_SEEN_THROTTLE_SECONDS = 15 * 60
 
 export interface AccessStore {
   get(login: string): AccessEntry | null
@@ -19,6 +27,12 @@ export interface AccessStore {
   deny(login: string, decidedBy: string): void
   revoke(login: string, decidedBy: string): void
   setApproved(login: string, source: AccessSource): void
+  /**
+   * Record that an existing user made an authenticated request at `now`.
+   * Writes only when the stored value is older than
+   * LAST_SEEN_THROTTLE_SECONDS; never creates a row.
+   */
+  recordSeen(login: string, now?: number): void
   listByStatus(status: AccessStatus): AccessEntry[]
 }
 
@@ -35,6 +49,12 @@ export function createAccessStore(dbPath: string): AccessStore {
       decided_by TEXT
     )
   `)
+  const columns = db.query('PRAGMA table_info(user_access)').all() as {
+    name: string
+  }[]
+  if (!columns.some((col) => col.name === 'last_seen_at')) {
+    db.run('ALTER TABLE user_access ADD COLUMN last_seen_at INTEGER')
+  }
 
   function rowToEntry(row: Record<string, unknown>): AccessEntry {
     return {
@@ -44,6 +64,7 @@ export function createAccessStore(dbPath: string): AccessStore {
       requestedAt: (row.requested_at as number) ?? null,
       decidedAt: (row.decided_at as number) ?? null,
       decidedBy: (row.decided_by as string) ?? null,
+      lastSeenAt: (row.last_seen_at as number) ?? null,
     }
   }
 
@@ -51,7 +72,7 @@ export function createAccessStore(dbPath: string): AccessStore {
     get(login: string): AccessEntry | null {
       const row = db
         .query(
-          'SELECT login, status, source, requested_at, decided_at, decided_by FROM user_access WHERE login = ?',
+          'SELECT login, status, source, requested_at, decided_at, decided_by, last_seen_at FROM user_access WHERE login = ?',
         )
         .get(login) as Record<string, unknown> | null
       if (!row) return null
@@ -105,10 +126,18 @@ export function createAccessStore(dbPath: string): AccessStore {
       )
     },
 
+    recordSeen(login: string, now = Math.floor(Date.now() / 1000)): void {
+      db.run(
+        `UPDATE user_access SET last_seen_at = ?
+         WHERE login = ? AND (last_seen_at IS NULL OR last_seen_at <= ?)`,
+        [now, login, now - LAST_SEEN_THROTTLE_SECONDS],
+      )
+    },
+
     listByStatus(status: AccessStatus): AccessEntry[] {
       const rows = db
         .query(
-          'SELECT login, status, source, requested_at, decided_at, decided_by FROM user_access WHERE status = ? ORDER BY requested_at DESC, decided_at DESC',
+          'SELECT login, status, source, requested_at, decided_at, decided_by, last_seen_at FROM user_access WHERE status = ? ORDER BY requested_at DESC, decided_at DESC',
         )
         .all(status) as Record<string, unknown>[]
       return rows.map(rowToEntry)

@@ -34,6 +34,7 @@ describe('Auth Routes', () => {
     mockAccessStore = {
       get: mock(() => null),
       requestAccess: mock(() => {}),
+      recordSeen: mock(() => {}),
       approve: mock(() => {}),
       deny: mock(() => {}),
       revoke: mock(() => {}),

@@ -298,7 +298,10 @@ app.route('/auth', createAuthRoutes(userStore, accessStore, { activityStore }))
 
 // Mount admin routes (requireAdmin is applied inside createAdminRoutes)
 app.use('/admin/*', requireAuth())
-app.route('/admin', createAdminRoutes(accessStore, userStore))
+app.route(
+  '/admin',
+  createAdminRoutes(accessStore, userStore, { projectStore, activityStore }),
+)
 
 // Mount settings routes (variant picker)
 app.route(

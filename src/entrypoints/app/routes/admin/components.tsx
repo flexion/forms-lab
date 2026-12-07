@@ -5,7 +5,31 @@ import { resolveUrl } from '../../../../shared/base-path'
 interface EnrichedEntry extends AccessEntry {
   name: string
   avatarUrl: string | null
+  lastSignInAt: number | null
+  lastActiveAt: number | null
+  notYetReturned: boolean
+  projectCount: number
+  aiCalls: number
+  aiCost: number
 }
+
+/** Unix seconds as a UTC timestamp, or "Never". */
+const Timestamp: FC<{ at: number | null }> = ({ at }) => {
+  if (at === null) return <span class="text-muted">Never</span>
+  const iso = new Date(at * 1000).toISOString()
+  return (
+    <time datetime={iso}>{`${iso.slice(0, 16).replace('T', ' ')} UTC`}</time>
+  )
+}
+
+const AiUsage: FC<{ calls: number; cost: number }> = ({ calls, cost }) =>
+  calls === 0 ? (
+    <span class="text-muted">None</span>
+  ) : (
+    <span>
+      {calls} {calls === 1 ? 'call' : 'calls'} (~${cost.toFixed(2)})
+    </span>
+  )
 
 export const AdminUsersPage: FC<{
   pending: EnrichedEntry[]
@@ -97,6 +121,10 @@ export const AdminUsersPage: FC<{
             <tr>
               <th scope="col">User</th>
               <th scope="col">Source</th>
+              <th scope="col">Last sign-in</th>
+              <th scope="col">Last seen</th>
+              <th scope="col">Projects</th>
+              <th scope="col">AI usage</th>
               <th scope="col">Actions</th>
             </tr>
           </thead>
@@ -120,9 +148,24 @@ export const AdminUsersPage: FC<{
                     <span>
                       {u.name} (@{u.login})
                     </span>
+                    {u.notYetReturned && (
+                      <span class="badge" data-variant="attention">
+                        Approved, not yet returned
+                      </span>
+                    )}
                   </div>
                 </td>
                 <td>{u.source}</td>
+                <td>
+                  <Timestamp at={u.lastSignInAt} />
+                </td>
+                <td>
+                  <Timestamp at={u.lastActiveAt} />
+                </td>
+                <td data-projects={String(u.projectCount)}>{u.projectCount}</td>
+                <td>
+                  <AiUsage calls={u.aiCalls} cost={u.aiCost} />
+                </td>
                 <td>
                   {u.source === 'env' ? (
                     <em class="text-muted">env-managed</em>

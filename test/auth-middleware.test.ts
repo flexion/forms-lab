@@ -449,4 +449,47 @@ describe('Auth Middleware', () => {
       expect(await res.text()).toBe('admin access')
     })
   })
+
+  describe('sessionReader last seen', () => {
+    beforeEach(() => {
+      process.env.SESSION_SECRET = SECRET
+    })
+
+    it('records last seen for an approved user returning on a cookie', async () => {
+      const store = approvedStore('alice')
+      const res = await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('alice') },
+      })
+      expect(res.status).toBe(200)
+      expect(store.get('alice')?.lastSeenAt).toBeGreaterThan(0)
+    })
+
+    it('does not record last seen for a pending requester', async () => {
+      const store = createAccessStore(':memory:')
+      store.requestAccess('bob')
+      await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('bob') },
+      })
+      expect(store.get('bob')?.lastSeenAt).toBeNull()
+    })
+
+    it('does not record last seen for a revoked user', async () => {
+      const store = approvedStore('carol')
+      store.revoke('carol', 'admin')
+      await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('carol') },
+      })
+      expect(store.get('carol')?.lastSeenAt).toBeNull()
+    })
+
+    it('skips the write when last seen is recent', async () => {
+      const store = approvedStore('alice')
+      const recent = Math.floor(Date.now() / 1000) - 60
+      store.recordSeen('alice', recent)
+      await echoApp(store).request('/test', {
+        headers: { Cookie: await cookieFor('alice') },
+      })
+      expect(store.get('alice')?.lastSeenAt).toBe(recent)
+    })
+  })
 })

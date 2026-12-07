@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'bun:test'
 import { unlinkSync } from 'node:fs'
-import { createAccessStore } from '../src/services/auth'
+import {
+  createAccessStore,
+  LAST_SEEN_THROTTLE_SECONDS,
+} from '../src/services/auth'
 
 const TEST_DB = '/tmp/test-access-store.sqlite'
 
@@ -101,5 +104,70 @@ describe('AccessStore', () => {
     store.requestAccess('octocat')
     const second = store.get('octocat')
     expect(second?.requestedAt).toBe(first?.requestedAt)
+  })
+
+  describe('last seen', () => {
+    it('starts with no last-seen time', () => {
+      const store = createAccessStore(TEST_DB)
+      store.setApproved('octocat', 'admin')
+      expect(store.get('octocat')?.lastSeenAt).toBeNull()
+    })
+
+    it('records when a user was seen', () => {
+      const store = createAccessStore(TEST_DB)
+      store.setApproved('octocat', 'admin')
+      store.recordSeen('octocat', 1_000_000)
+      expect(store.get('octocat')?.lastSeenAt).toBe(1_000_000)
+    })
+
+    it('throttles writes within the throttle window', () => {
+      const store = createAccessStore(TEST_DB)
+      store.setApproved('octocat', 'admin')
+      store.recordSeen('octocat', 1_000_000)
+      store.recordSeen('octocat', 1_000_000 + LAST_SEEN_THROTTLE_SECONDS - 1)
+      expect(store.get('octocat')?.lastSeenAt).toBe(1_000_000)
+    })
+
+    it('writes again once the throttle window has passed', () => {
+      const store = createAccessStore(TEST_DB)
+      store.setApproved('octocat', 'admin')
+      store.recordSeen('octocat', 1_000_000)
+      store.recordSeen('octocat', 1_000_000 + LAST_SEEN_THROTTLE_SECONDS)
+      expect(store.get('octocat')?.lastSeenAt).toBe(
+        1_000_000 + LAST_SEEN_THROTTLE_SECONDS,
+      )
+    })
+
+    it('does not create a row for an unknown login', () => {
+      const store = createAccessStore(TEST_DB)
+      store.recordSeen('ghost', 1_000_000)
+      expect(store.get('ghost')).toBeNull()
+    })
+
+    it('adds the column to a database created before it existed', () => {
+      const { Database } = require('bun:sqlite')
+      const db = new Database(TEST_DB)
+      db.run(`
+        CREATE TABLE user_access (
+          login TEXT PRIMARY KEY,
+          status TEXT NOT NULL CHECK (status IN ('approved', 'pending', 'revoked')),
+          source TEXT NOT NULL CHECK (source IN ('domain', 'env', 'admin', 'request')),
+          requested_at INTEGER,
+          decided_at INTEGER,
+          decided_by TEXT
+        )
+      `)
+      db.run(
+        "INSERT INTO user_access (login, status, source) VALUES ('old', 'approved', 'admin')",
+      )
+      db.close()
+
+      const store = createAccessStore(TEST_DB)
+      expect(store.get('old')?.lastSeenAt).toBeNull()
+      store.recordSeen('old', 1_000_000)
+      expect(store.get('old')?.lastSeenAt).toBe(1_000_000)
+      // Re-opening an already-migrated database is a no-op.
+      expect(() => createAccessStore(TEST_DB)).not.toThrow()
+    })
   })
 })

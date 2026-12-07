@@ -8,7 +8,7 @@ export type {
   AccessStatus,
   AccessStore,
 } from './access-store'
-export { createAccessStore } from './access-store'
+export { createAccessStore, LAST_SEEN_THROTTLE_SECONDS } from './access-store'
 export {
   checkOrgMembership,
   checkRepoPermission,
