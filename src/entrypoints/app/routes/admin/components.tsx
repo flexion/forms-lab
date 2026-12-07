@@ -14,17 +14,16 @@ interface EnrichedEntry extends AccessEntry {
   aiCost: number
 }
 
-/** Unix seconds as a UTC timestamp, or "Never". */
 /** Unix seconds as "YYYY-MM-DD HH:MM UTC". */
 function formatUtc(at: number): string {
   return `${new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
 }
 
+/** Unix seconds as a UTC timestamp, or "Never". */
 const Timestamp: FC<{ at: number | null }> = ({ at }) => {
   if (at === null) return <span class="text-muted">Never</span>
-  const iso = new Date(at * 1000).toISOString()
   return (
-    <time datetime={iso}>{`${iso.slice(0, 16).replace('T', ' ')} UTC`}</time>
+    <time datetime={new Date(at * 1000).toISOString()}>{formatUtc(at)}</time>
   )
 }
 
