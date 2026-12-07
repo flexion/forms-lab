@@ -4,6 +4,7 @@ import {
   type AccessStore,
   COOKIE_NAME,
   decryptSession,
+  LAST_SEEN_THROTTLE_SECONDS,
   type SessionUser,
 } from '../../../services/auth'
 import { resolveUrl } from '../../../shared/base-path'
@@ -61,6 +62,22 @@ export function sessionReader(accessStore: AccessStore) {
     const entry = accessStore.get(session.login)
     if (entry?.status === 'approved') {
       c.set('user', session)
+      // "Last seen" lets admins tell whether an approved user came back,
+      // including on a cookie issued before approval (no new sign-in).
+      // Checked against the row already loaded so most requests skip the
+      // write; recordSeen re-checks the throttle atomically.
+      const now = Math.floor(Date.now() / 1000)
+      if (
+        entry.lastSeenAt === null ||
+        now - entry.lastSeenAt >= LAST_SEEN_THROTTLE_SECONDS
+      ) {
+        try {
+          accessStore.recordSeen(session.login, now)
+        } catch (err) {
+          // Bookkeeping only: never fail the request over it.
+          console.error('[auth] Failed to record last seen:', err)
+        }
+      }
     } else if (entry?.status === 'revoked') {
       deleteCookie(c, COOKIE_NAME)
     } else if (!entry && parseAllowedUsers().includes(session.login)) {

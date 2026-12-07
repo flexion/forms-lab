@@ -33,6 +33,11 @@
     font-weight: 400;
   }
 
+  &[data-variant="attention"] {
+    background: var(--flex-color-warning-lighter);
+    color: var(--flex-color-text);
+  }
+
   &[data-variant="milestone"] {
     background: var(--flex-color-info-lighter);
     color: var(--flex-color-text);
