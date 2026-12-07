@@ -7,6 +7,7 @@ import { getCorpusMetadata } from '../../../../services/rag'
 import { resolveVariantBadge } from '../../../../services/variant-preferences'
 import { resolveUrl } from '../../../../shared/base-path'
 import { AppError, UnauthenticatedError } from '../../../../shared/errors'
+import { getExternalOrigin } from '../../../../shared/external-origin'
 import type { VariantRegistry } from '../../../../shared/strategy-registry'
 import {
   BlobPage,
@@ -18,17 +19,6 @@ import {
   SettingsPage,
   TreePage,
 } from './components'
-
-function getExternalOrigin(c: Context): string {
-  const proto =
-    c.req.header('x-forwarded-proto') ||
-    new URL(c.req.url).protocol.replace(':', '')
-  const host =
-    c.req.header('x-forwarded-host') ||
-    c.req.header('host') ||
-    new URL(c.req.url).host
-  return `${proto}://${host}`
-}
 
 export function createOwnerRoutes(
   service: ProjectService,
@@ -54,8 +44,6 @@ export function createOwnerRoutes(
       login: owner,
       name: owner,
       avatarUrl: '',
-      createdAt: 0,
-      updatedAt: 0,
     }
 
     return c.html(
@@ -83,7 +71,7 @@ export function createOwnerRoutes(
         service.getProject(owner, slug, user, branch),
         service.listBranches(slug),
       ])
-      const origin = getExternalOrigin(c)
+      const origin = getExternalOrigin(c.req)
       // Read extraction provenance from the branch being viewed so the
       // badge reflects which variant produced the currently-displayed
       // spec (including on pre-promotion `import` branches).

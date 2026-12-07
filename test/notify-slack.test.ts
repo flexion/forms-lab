@@ -210,6 +210,67 @@ describe('formatSlackMessage', () => {
   })
 })
 
+describe('formatSlackMessage escaping', () => {
+  type Msg = {
+    attachments: Array<{
+      blocks: Array<{
+        type: string
+        text?: { text: string }
+        elements?: Array<{ text: string }>
+      }>
+    }>
+  }
+  const event: NotifyEvent = {
+    type: 'access.requested',
+    title: 'Hi <!channel> & <https://evil.test|click>',
+    status: 'info',
+    details: 'Note: <!here> 1 < 2 && 3 > 2 <@U123>',
+    timestamp: '2026-04-11T12:00:00Z',
+  }
+
+  it('escapes &, < and > in the title', () => {
+    const msg = formatSlackMessage(event) as Msg
+    const section = msg.attachments[0].blocks.find((b) => b.type === 'section')
+    expect(section?.text?.text).toBe(
+      '*[access.requested]* Hi &lt;!channel&gt; &amp; &lt;https://evil.test|click&gt;',
+    )
+  })
+
+  it('escapes &, < and > in the details', () => {
+    const msg = formatSlackMessage(event) as Msg
+    const details = msg.attachments[0].blocks.filter(
+      (b) => b.type === 'context',
+    )[0]
+    expect(details.elements?.[0].text).toBe(
+      'Note: &lt;!here&gt; 1 &lt; 2 &amp;&amp; 3 &gt; 2 &lt;@U123&gt;',
+    )
+  })
+
+  it('escapes access.request-updated events the same way', () => {
+    const msg = formatSlackMessage({
+      ...event,
+      type: 'access.request-updated',
+    }) as Msg
+    const details = msg.attachments[0].blocks.filter(
+      (b) => b.type === 'context',
+    )[0]
+    expect(details.elements?.[0].text).toBe(
+      'Note: &lt;!here&gt; 1 &lt; 2 &amp;&amp; 3 &gt; 2 &lt;@U123&gt;',
+    )
+  })
+
+  it('keeps the url link working while escaping its label', () => {
+    const msg = formatSlackMessage({
+      ...event,
+      url: 'https://forms.example.test/main/admin/users',
+    }) as Msg
+    const section = msg.attachments[0].blocks.find((b) => b.type === 'section')
+    expect(section?.text?.text).toBe(
+      '*[access.requested]* <https://forms.example.test/main/admin/users|Hi &lt;!channel&gt; &amp; &lt;https://evil.test|click&gt;>',
+    )
+  })
+})
+
 describe('postToSlack', () => {
   let originalFetch: typeof globalThis.fetch
 

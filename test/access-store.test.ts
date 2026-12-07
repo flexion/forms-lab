@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { afterEach, describe, expect, it } from 'bun:test'
 import { unlinkSync } from 'node:fs'
 import {
@@ -104,6 +105,107 @@ describe('AccessStore', () => {
     store.requestAccess('octocat')
     const second = store.get('octocat')
     expect(second?.requestedAt).toBe(first?.requestedAt)
+  })
+
+  it('stores the note with the request', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat', 'I work at Acme')
+    expect(store.get('octocat')?.note).toBe('I work at Acme')
+    expect(store.listByStatus('pending')[0]?.note).toBe('I work at Acme')
+  })
+
+  it('stores null note when none given', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat')
+    const entry = store.get('octocat')
+    expect(entry?.note).toBeNull()
+    expect(entry?.approvalEmailSentAt).toBeNull()
+    expect(entry?.approvalEmailError).toBeNull()
+  })
+
+  it('does not overwrite an existing request note', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat', 'first')
+    store.requestAccess('octocat', 'second')
+    expect(store.get('octocat')?.note).toBe('first')
+  })
+
+  it('updateNote changes the note of a pending request only', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat', 'first')
+    const before = store.get('octocat')
+    store.updateNote('octocat', 'second')
+    expect(store.get('octocat')?.note).toBe('second')
+    expect(store.get('octocat')?.requestedAt).toBe(before?.requestedAt)
+    store.updateNote('octocat', null)
+    expect(store.get('octocat')?.note).toBeNull()
+    expect(store.get('octocat')?.status).toBe('pending')
+  })
+
+  it('updateNote leaves approved and revoked rows untouched', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('approved1', 'kept')
+    store.approve('approved1', 'admin1')
+    store.requestAccess('revoked1', 'kept')
+    store.deny('revoked1', 'admin1')
+
+    store.updateNote('approved1', 'changed')
+    store.updateNote('revoked1', 'changed')
+    store.updateNote('nobody', 'changed')
+
+    expect(store.get('approved1')?.note).toBe('kept')
+    expect(store.get('approved1')?.status).toBe('approved')
+    expect(store.get('revoked1')?.note).toBe('kept')
+    expect(store.get('revoked1')?.status).toBe('revoked')
+    expect(store.get('nobody')).toBeNull()
+  })
+
+  it('records approval email success and failure, each clearing the other', () => {
+    const store = createAccessStore(TEST_DB)
+    store.requestAccess('octocat')
+    store.approve('octocat', 'admin1')
+
+    store.recordApprovalEmail('octocat', { error: 'email not configured' })
+    let entry = store.get('octocat')
+    expect(entry?.approvalEmailError).toBe('email not configured')
+    expect(entry?.approvalEmailSentAt).toBeNull()
+
+    store.recordApprovalEmail('octocat', { sentAt: 1234 })
+    entry = store.get('octocat')
+    expect(entry?.approvalEmailSentAt).toBe(1234)
+    expect(entry?.approvalEmailError).toBeNull()
+    expect(store.listByStatus('approved')[0]?.approvalEmailSentAt).toBe(1234)
+
+    store.recordApprovalEmail('octocat', { error: 'boom' })
+    entry = store.get('octocat')
+    expect(entry?.approvalEmailSentAt).toBeNull()
+    expect(entry?.approvalEmailError).toBe('boom')
+  })
+
+  it('migrates an old-schema user_access table', () => {
+    const old = new Database(TEST_DB)
+    old.run(`
+      CREATE TABLE user_access (
+        login TEXT PRIMARY KEY,
+        status TEXT NOT NULL CHECK (status IN ('approved', 'pending', 'revoked')),
+        source TEXT NOT NULL CHECK (source IN ('domain', 'env', 'admin', 'request')),
+        requested_at INTEGER,
+        decided_at INTEGER,
+        decided_by TEXT
+      )
+    `)
+    old.run(
+      "INSERT INTO user_access (login, status, source, requested_at) VALUES ('legacy', 'pending', 'request', 5)",
+    )
+    old.close()
+
+    const store = createAccessStore(TEST_DB)
+    createAccessStore(TEST_DB) // idempotent
+    const entry = store.get('legacy')
+    expect(entry?.status).toBe('pending')
+    expect(entry?.note).toBeNull()
+    store.recordApprovalEmail('legacy', { sentAt: 9 })
+    expect(store.get('legacy')?.approvalEmailSentAt).toBe(9)
   })
 
   describe('last seen', () => {

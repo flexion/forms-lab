@@ -11,6 +11,7 @@ import { Layout } from '../../design-system/components/flex-layout'
 import { createActivityStore } from '../../services/activity'
 import { createAccessStore, createUserStore } from '../../services/auth'
 import type { DataCollectionSpec } from '../../services/data-collection'
+import { createEmailSenderFromEnv } from '../../services/email'
 import { createExtractorRegistry } from '../../services/extraction'
 import {
   createAuthoringCriteriaRegistry,
@@ -81,6 +82,8 @@ const projectStore = createProjectStore(projectDbPath)
 const cacheStore = createCacheStore(cacheDbPath)
 const userStore = createUserStore(projectDbPath)
 const accessStore = createAccessStore(projectDbPath)
+// Outbound mail to users; a logging no-op unless EMAIL_FROM is set.
+const emailSender = createEmailSenderFromEnv()
 const formProjectRepo = createFormProjectRepo(reposPath)
 
 // Variant registries: one per task. Each user's preferred variant is
@@ -300,7 +303,10 @@ app.route('/auth', createAuthRoutes(userStore, accessStore, { activityStore }))
 app.use('/admin/*', requireAuth())
 app.route(
   '/admin',
-  createAdminRoutes(accessStore, userStore, { projectStore, activityStore }),
+  createAdminRoutes(accessStore, userStore, emailSender, {
+    projectStore,
+    activityStore,
+  }),
 )
 
 // Mount settings routes (variant picker)

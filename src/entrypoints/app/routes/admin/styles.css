@@ -1,0 +1,41 @@
+/* Admin user management — per-user contact details
+   Intent: keep each table row compact. The contact email is always visible;
+   the rest sits in a disclosure the admin opens when deciding. */
+
+.admin-user__contact {
+  margin: 0;
+}
+
+.admin-user__details {
+  margin-block-start: var(--flex-space-2xs);
+
+  & summary {
+    cursor: pointer;
+  }
+}
+
+.admin-user__fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--flex-space-2xs) var(--flex-space-sm);
+  margin: var(--flex-space-xs) 0 0;
+
+  & dt {
+    font-weight: 600;
+  }
+
+  & dd {
+    margin: 0;
+  }
+}
+
+.admin-user__emails {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* The note is plain text; keep the requester's line breaks. */
+.admin-user__note {
+  white-space: pre-line;
+}

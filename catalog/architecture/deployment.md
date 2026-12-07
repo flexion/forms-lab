@@ -25,7 +25,7 @@ A single EC2 instance hosts all branch deployments. GitHub push webhooks trigger
 
 | Component | Location | Role |
 |-----------|----------|------|
-| Pulumi project | `infrastructure/pulumi/` | Provisions EC2, EIP, security group |
+| Pulumi project | `infrastructure/pulumi/` | Provisions EC2, EIP, security group, DNS, SES email identity |
 | NixOS config | `infrastructure/nixos/` | Declares entire server state |
 | Webhook listener | `src/webhook/` | Receives GitHub push events |
 | Deploy script | `infrastructure/nixos/modules/deploy.nix` | Builds and deploys branches |
@@ -52,6 +52,37 @@ bun run cli nixos status     # Check running services
 bun run cli webhook setup    # GitHub webhook configuration
 ```
 
+## Outbound email
+
+The `main` deployment emails users when an admin approves their access
+request (`src/services/email/`, Amazon SES). Branch deployments never send
+mail: `deploy.nix` writes `EMAIL_FROM` into `.env` only for `main`, and
+without it the app logs instead of sending.
+
+Pulumi provisions, when `domain` is configured: an SES domain identity,
+the three Easy DKIM CNAME records in the hosted zone, and an instance-role
+policy allowing `ses:SendEmail` on that identity only.
+
+Manual steps (not automated):
+
+1. **Check DKIM verification.** After `bun run cli infra up`, confirm the
+   records resolve and SES sees them:
+   ```bash
+   dig +short CNAME <token>._domainkey.<domain>   # tokens: aws sesv2 get-email-identity --email-identity <domain>
+   aws sesv2 get-email-identity --email-identity <domain> \
+     --query '{dkim: DkimAttributes.Status, sending: VerifiedForSendingStatus}'
+   ```
+   Expect `dkim: SUCCESS` and `sending: true`. This can take up to 72 hours
+   after the records first resolve, and requires the domain's NS
+   delegation to point at the Pulumi hosted zone (`nameServers` output).
+2. **Leave the SES sandbox.** New AWS accounts start in the SES sandbox,
+   where mail is delivered only to verified addresses and sends from the
+   app to anyone else fail (the admin page shows the error). Request
+   production access in the SES console (Account dashboard → Request
+   production access) for the region in `AWS_REGION`. Until AWS grants it,
+   treat approval emails as best-effort; check the account status with
+   `aws sesv2 get-account --query ProductionAccessEnabled`.
+
 ## Sources
 
 - [EC2 with Pulumi](../decisions/infrastructure/ec2-with-pulumi.md)
@@ -59,4 +90,4 @@ bun run cli webhook setup    # GitHub webhook configuration
 - [GitHub webhook deploys](../decisions/infrastructure/github-webhook-deploys.md)
 - [Subpath routing](../decisions/infrastructure/subpath-routing.md)
 - [Nix-built processes](../decisions/infrastructure/nix-built-processes.md)
-- Canonical code: `infrastructure/pulumi/`, `infrastructure/nixos/`, `src/webhook/`
+- Canonical code: `src/services/email/`, `infrastructure/pulumi/`, `infrastructure/nixos/`, `src/webhook/`

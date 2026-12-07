@@ -212,6 +212,12 @@ AWS_REGION=us-east-1
 CACHE_DB_PATH=/srv/forms-lab/cache.sqlite
 REPOS_PATH=/srv/forms-lab/repos
 ENVEOF
+    # Only main sends email to users (SES identity for the hostname is
+    # provisioned by Pulumi). Branch apps leave EMAIL_FROM unset, so they
+    # use the logging sender and send nothing.
+    if [ "$BRANCH" = "main" ]; then
+      echo 'EMAIL_FROM="Forms Lab <noreply@${config.flexion.hostname}>"' >> "$BRANCH_DIR/.env"
+    fi
     ${pkgs.coreutils}/bin/chmod 600 "$BRANCH_DIR/.env"
 
     # Start or restart the service (use full path to sudo wrapper with setuid bit)

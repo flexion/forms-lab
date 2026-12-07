@@ -249,6 +249,7 @@ Follows [meta-knowledge-base](https://github.com/danielnaab/meta-knowledge-base)
 - `src/services/auth/` — Authentication, sessions, user store (GitHub OAuth)
 - `src/services/deployment/` — Deploy orchestration and metadata
 - `src/services/notifications/` — Notification types and client
+- `src/services/email/` — Outbound email to users (SES sender, logging fallback, templates)
 - `src/services/content/` — Content rendering (markdown, github-permalink, catalog types)
 - `src/services/storage/` — Persistence layer (SQLite project + cache stores)
 - `src/services/variant-preferences/` — Per-user variant selection
