@@ -6,36 +6,51 @@ describe('engagementOf', () => {
 
   it('is not returned when there is no activity at all', () => {
     expect(
-      engagementOf(approved, { lastSeenAt: null, lastSignInAt: null })
-        .notYetReturned,
+      engagementOf(approved, {
+        lastSeenAt: null,
+        lastSignInAt: null,
+        lastActivityAt: null,
+      }).notYetReturned,
     ).toBe(true)
   })
 
   it('is not returned when all activity predates approval', () => {
     expect(
-      engagementOf(approved, { lastSeenAt: null, lastSignInAt: 900 })
-        .notYetReturned,
+      engagementOf(approved, {
+        lastSeenAt: null,
+        lastSignInAt: 900,
+        lastActivityAt: null,
+      }).notYetReturned,
     ).toBe(true)
   })
 
   it('counts a visit after approval as returned', () => {
     expect(
-      engagementOf(approved, { lastSeenAt: 1001, lastSignInAt: 900 })
-        .notYetReturned,
+      engagementOf(approved, {
+        lastSeenAt: 1001,
+        lastSignInAt: 900,
+        lastActivityAt: null,
+      }).notYetReturned,
     ).toBe(false)
   })
 
   it('counts a sign-in after approval as returned', () => {
     expect(
-      engagementOf(approved, { lastSeenAt: null, lastSignInAt: 1500 })
-        .notYetReturned,
+      engagementOf(approved, {
+        lastSeenAt: null,
+        lastSignInAt: 1500,
+        lastActivityAt: null,
+      }).notYetReturned,
     ).toBe(false)
   })
 
   it('reports the latest of last seen and last sign-in as last active', () => {
     expect(
-      engagementOf(approved, { lastSeenAt: 1200, lastSignInAt: 1500 })
-        .lastActiveAt,
+      engagementOf(approved, {
+        lastSeenAt: 1200,
+        lastSignInAt: 1500,
+        lastActivityAt: null,
+      }).lastActiveAt,
     ).toBe(1500)
   })
 
@@ -43,7 +58,11 @@ describe('engagementOf', () => {
     expect(
       engagementOf(
         { status: 'pending', decidedAt: null },
-        { lastSeenAt: null, lastSignInAt: null },
+        {
+          lastSeenAt: null,
+          lastSignInAt: null,
+          lastActivityAt: null,
+        },
       ).notYetReturned,
     ).toBe(false)
   })
@@ -52,8 +71,23 @@ describe('engagementOf', () => {
     expect(
       engagementOf(
         { status: 'approved', decidedAt: null },
-        { lastSeenAt: null, lastSignInAt: null },
+        {
+          lastSeenAt: null,
+          lastSignInAt: null,
+          lastActivityAt: null,
+        },
       ).notYetReturned,
+    ).toBe(false)
+  })
+
+  it('counts recorded activity after approval as returned', () => {
+    // Returned on an older cookie before last-seen tracking existed.
+    expect(
+      engagementOf(approved, {
+        lastSeenAt: null,
+        lastSignInAt: 900,
+        lastActivityAt: 1100,
+      }).notYetReturned,
     ).toBe(false)
   })
 })

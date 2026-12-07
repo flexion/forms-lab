@@ -98,7 +98,13 @@ export function createActivityStore(dbPath: string): ActivityStore {
 
       const byUserMap = new Map<
         string,
-        { events: number; tokens: number; cost: number }
+        {
+          events: number
+          llmCalls: number
+          lastEventAt: number
+          tokens: number
+          cost: number
+        }
       >()
       const byOpMap = new Map<
         string,
@@ -111,10 +117,13 @@ export function createActivityStore(dbPath: string): ActivityStore {
         const userId = event.userId ?? 'system'
         const userEntry = byUserMap.get(userId) ?? {
           events: 0,
+          llmCalls: 0,
+          lastEventAt: 0,
           tokens: 0,
           cost: 0,
         }
         userEntry.events++
+        userEntry.lastEventAt = Math.max(userEntry.lastEventAt, event.timestamp)
 
         const projEntry = event.projectId
           ? (byProjectMap.get(event.projectId) ?? { events: 0, cost: 0 })
@@ -132,6 +141,7 @@ export function createActivityStore(dbPath: string): ActivityStore {
             ? estimateCost(model, inputTokens, outputTokens)
             : 0
 
+          userEntry.llmCalls++
           userEntry.tokens += tokens
           userEntry.cost += cost
           totalCost += cost

@@ -92,7 +92,8 @@ export function createAccessStore(dbPath: string): AccessStore {
     approve(login: string, decidedBy: string): void {
       const now = Math.floor(Date.now() / 1000)
       db.run(
-        `UPDATE user_access SET status = 'approved', decided_at = ?, decided_by = ? WHERE login = ?`,
+        `UPDATE user_access SET status = 'approved', decided_at = ?, decided_by = ?
+         WHERE login = ? AND status != 'approved'`,
         [now, decidedBy, login],
       )
     },
@@ -100,7 +101,7 @@ export function createAccessStore(dbPath: string): AccessStore {
     deny(login: string, decidedBy: string): void {
       const now = Math.floor(Date.now() / 1000)
       db.run(
-        `UPDATE user_access SET status = 'revoked', decided_at = ?, decided_by = ? WHERE login = ?`,
+        `UPDATE user_access SET status = 'revoked', decided_at = ?, decided_by = ?, last_seen_at = NULL WHERE login = ?`,
         [now, decidedBy, login],
       )
     },
@@ -108,7 +109,7 @@ export function createAccessStore(dbPath: string): AccessStore {
     revoke(login: string, decidedBy: string): void {
       const now = Math.floor(Date.now() / 1000)
       db.run(
-        `UPDATE user_access SET status = 'revoked', decided_at = ?, decided_by = ? WHERE login = ?`,
+        `UPDATE user_access SET status = 'revoked', decided_at = ?, decided_by = ?, last_seen_at = NULL WHERE login = ?`,
         [now, decidedBy, login],
       )
     },

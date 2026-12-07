@@ -4,6 +4,7 @@
 
 | Story | Branch | Status | Worktree | Updated |
 |-------|--------|--------|----------|---------|
+| #145 Admin sees whether approved users come back | story-145/admin-user-engagement | in-review | .worktrees/story-145-admin-user-engagement | 2026-12-07 |
 | #9 Carlos completes complex sections through conversation | story-9/conversational-sections | in-progress | .worktrees/story-9-conversational-sections | 2026-04-18 |
 | #9 UX fixes (live field updates, loading, context) | story-9/ux-fixes | pr-open ([#83](https://github.com/flexion/forms-lab/pull/83)) | main repo checkout | 2026-04-19 |
 

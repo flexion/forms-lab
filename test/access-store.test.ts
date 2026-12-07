@@ -169,5 +169,23 @@ describe('AccessStore', () => {
       // Re-opening an already-migrated database is a no-op.
       expect(() => createAccessStore(TEST_DB)).not.toThrow()
     })
+
+    it('clears last seen when access is revoked', () => {
+      const store = createAccessStore(TEST_DB)
+      store.setApproved('octocat', 'admin')
+      store.recordSeen('octocat', 1_000_000)
+      store.revoke('octocat', 'admin1')
+      expect(store.get('octocat')?.lastSeenAt).toBeNull()
+    })
+
+    it('keeps the original approval time when approving twice', () => {
+      const store = createAccessStore(TEST_DB)
+      store.requestAccess('octocat')
+      store.approve('octocat', 'admin1')
+      const first = store.get('octocat')
+      store.approve('octocat', 'admin2')
+      expect(store.get('octocat')?.decidedAt).toBe(first?.decidedAt ?? -1)
+      expect(store.get('octocat')?.decidedBy).toBe('admin1')
+    })
   })
 })

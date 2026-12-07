@@ -163,7 +163,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 
 ### Browser to Hono application (authentication)
 
-**What crosses:** OAuth authorization codes, encrypted session cookies, user identity information (login, display name, avatar URL).
+**What crosses:** OAuth authorization codes, encrypted session cookies, user identity information (login, display name, avatar URL). Approved users' authenticated requests also update a throttled `user_access.last_seen_at` timestamp.
 
 **Threats:**
 - **Session hijacking** -- stolen session cookies used to impersonate authenticated users.
@@ -174,6 +174,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - **Open redirect** -- attacker crafts sign-in URL with `returnTo` pointing to external site.
 - **Session fixation** -- attacker sets a known session cookie before user authenticates.
 - **Authentication mistaken for authorization** -- a valid session cookie held by a GitHub user who is *not* approved. The request-access flow deliberately issues a temporary session to unapproved requesters so the request page knows who they are, and revoked users may still hold cookies minted before revocation. Until 2026-12-04 the session reader set `user` for any decryptable cookie and the approval check lived only in `requireAuth(accessStore)` on `/admin/*`, `/new`, `/settings` and top-level `/forms`. Routes that checked only `user` presence or ownership — `POST /:owner/:slug/fork` (then edit/authoring routes on the fork, which run paid LLM pipelines), `POST /:owner/:slug/compare/:range/comments`, and the project-scoped `/:owner/:slug/forms/*` router (mounted without an access store) — admitted pending, revoked and no-entry users.
+- **Admin-visible activity data about external users** -- `/admin/users` shows, for each approved user (including external, non-Flexion users), last sign-in (`users.updated_at`), last active (latest of `user_access.last_seen_at`, sign-in and activity-log events), project count, and all-time AI call count and estimated cost. This is personal data about third-party users; exposure beyond admins, or retention beyond its purpose, would be a privacy harm.
 
 **Mitigations:**
 - Session cookies use AES-GCM encryption with PBKDF2-derived key (100k iterations, SHA-256) and random 12-byte IV per session. Cookie attributes: `HttpOnly`, `SameSite=Lax`, 7-day max-age. `Secure` flag set in production.
@@ -182,10 +183,11 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 - Authorization checks verify GitHub repo write/admin permission via collaborator API -- authentication alone is insufficient.
 - Public routes include `/` (landing), `/:owner` (profile), `/:owner/:slug` (project overview), `/:owner/:slug/{tree,blob,commits,commit}/*` (git browsing), `/catalog/*`, `/health`, `/static/*`, and `/git/*`. Routes that mutate state (`/new`, `/:owner/:slug/settings`, `/:owner/:slug/fork`) require auth. Ownership is additionally enforced at the service layer for mutations — see "Hono application to ProjectService" above.
 - Access is resolved centrally, once per request, by `sessionReader(accessStore)`: after decrypting the cookie it looks up the user's access entry. Only an `approved` entry populates `c.get('user')`, so every route that checks `user` is approval-gated by default. A pending or no-entry session is exposed only as `c.get('requester')`, which only the request-access auth pages read; everywhere else the requester appears signed out. A revoked user's cookie is deleted. The one exception for a missing entry is a login in `ALLOWED_USERS`: those are approved at sign-in, but each deployment has its own access database, so a cookie minted on another branch can arrive before the row exists; the env allowlist is treated as authoritative for them. `ALLOWED_EMAIL_DOMAINS` users cannot be re-verified without an OAuth token, so on a deployment with no row they appear signed out until they sign in there. `requireAuth()` now only checks for an approved `user`. Covered by `test/auth-approval-gate.test.ts`, `test/auth-middleware.test.ts` and `test/server.test.ts`.
+- `last_seen_at` is written only by `sessionReader` for an `approved` access row (never pending, revoked, no-row or env-fallback sessions), at most once per user per 15 minutes (`LAST_SEEN_THROTTLE_SECONDS`, enforced in the `UPDATE ... WHERE`); a user can only update their own value, write failures never fail the request, and it is cleared on revoke/deny. There is deliberately no page-view or clickstream logging -- a single "most recent" timestamp and aggregates only. The engagement columns render only on `/admin/users`, behind `requireAuth()` and `requireAdmin()` (`ADMIN_USERS`); GitHub-sourced names and logins are rendered as escaped JSX text. Covered by `test/access-store.test.ts`, `test/auth-middleware.test.ts`, `test/admin-routes.test.ts` and `test/admin-engagement.test.ts`.
 - Sign-out is POST-only (form submission), preventing GET-based CSRF. SameSite=Lax prevents cross-origin POST cookie sending.
 - Session cookie is only created after successful OAuth callback with a fresh random IV, so pre-set cookies are simply invalid.
 
-**Residual risk:** The `returnTo` parameter is not validated against a whitelist of internal paths -- an attacker could craft a sign-in link that redirects to an external site after authentication. Mitigation: validate that `returnTo` starts with `/` and does not contain `//` or protocol schemes. No server-side session revocation -- sessions rely on cookie expiry (7 days). No PKCE in the OAuth flow (GitHub OAuth Apps do not support PKCE; only GitHub Apps do). No rate limiting on the OAuth callback endpoint beyond GitHub's own rate limits.
+**Residual risk:** The `returnTo` parameter is not validated against a whitelist of internal paths -- an attacker could craft a sign-in link that redirects to an external site after authentication. Mitigation: validate that `returnTo` starts with `/` and does not contain `//` or protocol schemes. No server-side session revocation -- sessions rely on cookie expiry (7 days). No PKCE in the OAuth flow (GitHub OAuth Apps do not support PKCE; only GitHub Apps do). No rate limiting on the OAuth callback endpoint beyond GitHub's own rate limits. `sign_in` activity events, `users.updated_at` and AI-usage records have no retention limit and are kept after revoke/deny; each branch deployment keeps its own copy.
 
 ### Hono application to LLM (form shaping)
 
@@ -272,6 +274,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | Repository compromise | Webhook-Deploy | Low | Critical | Branch protection, required reviews | Partially mitigated |
 | Session hijacking | Browser-Hono Auth | Medium | High | AES-GCM encrypted cookies, HttpOnly, SameSite=Lax | Mitigated |
 | Unapproved/revoked session used as authorization | Browser-Hono Auth | High | High | Central approval check in `sessionReader`; requesters exposed only to auth pages | Mitigated |
+| Over-exposure/retention of external users' activity data | Browser-Hono Auth | Low | Medium | Admin-only view (requireAuth + requireAdmin), single throttled timestamp cleared on revoke, no clickstream | Partially mitigated |
 | Open redirect via returnTo | Browser-Hono Auth | Low | Medium | None -- returnTo not validated | Unmitigated |
 | Prompt injection via form labels | Hono-LLM (form shaping) | Medium | Medium | Output validation, Zod schema enforcement | Partially mitigated |
 | FormSpec metadata leakage | Hono-LLM (form shaping) | Certain | Low | HTTPS, LLM provider data policies | Accepted |
@@ -306,6 +309,7 @@ See [system overview](system-overview.md) and [data model](data-model.md) for fu
 | 2026-04-18 | Story 7 | Added PDF output trust boundary for completed PDF download. Threats: unauthorized access, field mapping tampering. Both mitigated. |
 | 2026-05-02 | PR #122 | Updated secrets management references from sops-nix to AWS Secrets Manager. Updated residual risk for secrets to reflect IAM role fetch pattern and .env files on disk. |
 | 2026-12-04 | fix/auth-require-approved | Authentication boundary: documented a live hole where any valid session cookie (pending requesters, revoked users, users with no access entry) passed `user`-presence and ownership checks on fork, compare comments and project-scoped form routes. Fixed centrally: `sessionReader(accessStore)` sets `user` only for approved users and exposes others as `requester` for the request-access pages; revoked cookies are cleared. |
+| 2026-12-07 | #145 | Authentication boundary: added throttled `user_access.last_seen_at` (approved users only, cleared on revoke/deny) and admin-only engagement columns on `/admin/users` (last sign-in, last active, projects, AI calls/cost, "Approved, not yet returned"). New personal data about external users; no clickstream logging. Noted unbounded retention of activity-log data as residual risk. |
 
 ## Sources
 

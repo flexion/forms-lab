@@ -461,7 +461,9 @@ describe('Auth Middleware', () => {
         headers: { Cookie: await cookieFor('alice') },
       })
       expect(res.status).toBe(200)
-      expect(store.get('alice')?.lastSeenAt).toBeGreaterThan(0)
+      const now = Math.floor(Date.now() / 1000)
+      expect(store.get('alice')?.lastSeenAt).toBeGreaterThanOrEqual(now - 2)
+      expect(store.get('alice')?.lastSeenAt).toBeLessThanOrEqual(now)
     })
 
     it('does not record last seen for a pending requester', async () => {

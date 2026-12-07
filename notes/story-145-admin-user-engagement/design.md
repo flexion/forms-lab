@@ -23,15 +23,34 @@ SQL on the server, whether the person ever returned. Two blind spots:
   from an existing access row, guarded in JS by the entry it already loaded, so
   most requests do no write. Pending/revoked/no-row sessions aren't recorded.
 - **Admin page** (`/admin/users`), Approved table gains: Last sign-in
-  (`users.updated_at`), Last seen, Projects (count of `projects.created_by`),
-  AI usage (calls + estimated cost from the activity store's `summarize`).
+  (`users.updated_at`), Last active (latest of last seen, last sign-in and
+  the user's newest activity-log event), Projects (count of
+  `projects.created_by`), AI usage (`llm_call` events + estimated cost from
+  the activity store's `summarize`). Wrapped in the scrollable table
+  container for narrow screens.
 - **"Approved, not yet returned" badge**: computed in the route (P4) by a
-  pure `engagementOf()` helper: approved with `decidedAt`, and neither last
-  seen nor last sign-in is at/after `decidedAt`. Using last sign-in as a
-  fallback keeps the badge honest for users who returned before
-  `last_seen_at` existed.
+  pure `engagementOf()` helper: approved with `decidedAt`, and no signal at
+  or after `decidedAt`. Sign-ins and activity events count as well as last
+  seen, so users who returned on an old cookie before `last_seen_at` existed
+  (and created projects or ran AI calls) aren't flagged.
+- `approve()` is a no-op for already-approved users, so a stale admin tab
+  can't move `decided_at` and re-raise the badge. `last_seen_at` is cleared
+  on revoke/deny.
+
+## Review
+
+Two parallel reviews (correctness; security/privacy/UX) on the first commit.
+Fixed: AI-call count included non-LLM events; badge ignored activity-log
+evidence of a return; re-approve moved `decided_at`; table overflow; mixed
+date formats; `last_seen_at` retained after revoke; weak test assertions; no
+end-to-end test of the cookie-return path. Threat model updated.
+Not changed: admin page reads the whole activity log per load and lists
+projects per user. Fine at current scale; move to SQL aggregates if it grows.
 
 ## Non-goals
 
 - No page-view / clickstream logging. Timestamps and aggregates only.
+  (The activity log already records `sign_in`, `project_created`,
+  `pdf_uploaded` and `llm_call` events, kept indefinitely; this story reads
+  them but adds no new event types. Retention is noted in the threat model.)
 - No cross-deployment rollup: each branch deployment has its own databases.

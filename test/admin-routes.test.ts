@@ -221,21 +221,59 @@ describe('Admin Routes', () => {
       expect(row).toContain('$3.00')
     })
 
-    it('shows "never" for a user with no sign-in or visits', async () => {
+    it('shows "Never" and "None" for a user with no sign-in or activity', async () => {
       const { app, accessStore } = buildApp()
       accessStore.setApproved('ghost', 'admin')
 
       const row = rowFor(await adminPage(app), 'ghost')
-      expect(row).toContain('Never')
+      expect(row.match(/>Never</g)?.length).toBe(2)
+      expect(row).toContain('>None<')
+    })
+
+    it('does not count sign-ins or project events as AI calls', async () => {
+      const { app, accessStore, activityStore } = buildApp()
+      accessStore.setApproved('browser', 'admin')
+      activityStore.track({ eventType: 'sign_in', userId: 'browser' })
+      activityStore.track({ eventType: 'project_created', userId: 'browser' })
+
+      const row = rowFor(await adminPage(app), 'browser')
+      expect(row).toContain('>None<')
+      expect(row).not.toContain('call')
     })
 
     it('shows the last sign-in recorded at OAuth time', async () => {
       const { app, accessStore, userStore } = buildApp()
       accessStore.setApproved('signer', 'admin')
       userStore.upsert({ login: 'signer', name: 'Signer', avatarUrl: '' })
+      const signedInAt = userStore.get('signer')?.updatedAt ?? 0
+      const iso = new Date(signedInAt * 1000).toISOString()
 
       const row = rowFor(await adminPage(app), 'signer')
-      expect(row).toContain('<time datetime=')
+      // Last sign-in and last active both show the sign-in time.
+      expect(row.split(`<time datetime="${iso}"`).length - 1).toBe(2)
+    })
+
+    it('clears the badge once a pre-approval cookie is used after approval', async () => {
+      const { app, accessStore } = buildApp()
+      accessStore.requestAccess('requester')
+      accessStore.approve('requester', 'adminuser')
+      expect(rowFor(await adminPage(app), 'requester')).toContain(
+        'Approved, not yet returned',
+      )
+
+      // Same cookie the request-access flow issued; no new sign-in.
+      const cookie = await encryptSession(
+        { login: 'requester', name: 'Requester', avatarUrl: '' },
+        SECRET,
+      )
+      const visit = await app.request('/admin/users', {
+        headers: { Cookie: `${COOKIE_NAME}=${cookie}` },
+      })
+      expect(visit.status).toBe(403) // not an admin, but the visit counts
+
+      expect(rowFor(await adminPage(app), 'requester')).not.toContain(
+        'Approved, not yet returned',
+      )
     })
   })
 })

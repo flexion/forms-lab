@@ -51,9 +51,10 @@ export function createAdminRoutes(
           ...engagementOf(entry, {
             lastSeenAt: entry.lastSeenAt,
             lastSignInAt,
+            lastActivityAt: userUsage?.lastEventAt ?? null,
           }),
           projectCount: sources.projectStore.list(entry.login).length,
-          aiCalls: userUsage?.events ?? 0,
+          aiCalls: userUsage?.llmCalls ?? 0,
           aiCost: userUsage?.cost ?? 0,
         }
       })

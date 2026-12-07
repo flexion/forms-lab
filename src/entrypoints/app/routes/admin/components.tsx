@@ -1,4 +1,5 @@
 import type { FC } from 'hono/jsx'
+import { ScrollableTable } from '../../../../design-system/components/flex-table'
 import type { AccessEntry } from '../../../../services/auth'
 import { resolveUrl } from '../../../../shared/base-path'
 
@@ -14,6 +15,11 @@ interface EnrichedEntry extends AccessEntry {
 }
 
 /** Unix seconds as a UTC timestamp, or "Never". */
+/** Unix seconds as "YYYY-MM-DD HH:MM UTC". */
+function formatUtc(at: number): string {
+  return `${new Date(at * 1000).toISOString().slice(0, 16).replace('T', ' ')} UTC`
+}
+
 const Timestamp: FC<{ at: number | null }> = ({ at }) => {
   if (at === null) return <span class="text-muted">Never</span>
   const iso = new Date(at * 1000).toISOString()
@@ -75,9 +81,7 @@ export const AdminUsersPage: FC<{
                   </div>
                 </td>
                 <td>
-                  {u.requestedAt
-                    ? new Date(u.requestedAt * 1000).toLocaleDateString()
-                    : '\u2014'}
+                  <Timestamp at={u.requestedAt} />
                 </td>
                 <td>
                   <div class="l-cluster" style="gap: var(--flex-space-xs);">
@@ -116,78 +120,90 @@ export const AdminUsersPage: FC<{
       {approved.length === 0 ? (
         <p class="text-muted">No approved users.</p>
       ) : (
-        <table class="flex-table">
-          <thead>
-            <tr>
-              <th scope="col">User</th>
-              <th scope="col">Source</th>
-              <th scope="col">Last sign-in</th>
-              <th scope="col">Last seen</th>
-              <th scope="col">Projects</th>
-              <th scope="col">AI usage</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {approved.map((u) => (
+        <ScrollableTable>
+          <table class="flex-table">
+            <thead>
               <tr>
-                <td>
-                  <div
-                    class="l-cluster"
-                    style="gap: var(--flex-space-xs); align-items: center;"
-                  >
-                    {u.avatarUrl && (
-                      <img
-                        src={u.avatarUrl}
-                        alt=""
-                        width="24"
-                        height="24"
-                        style="border-radius: 50%;"
-                      />
-                    )}
-                    <span>
-                      {u.name} (@{u.login})
-                    </span>
-                    {u.notYetReturned && (
-                      <span class="badge" data-variant="attention">
-                        Approved, not yet returned
-                      </span>
-                    )}
-                  </div>
-                </td>
-                <td>{u.source}</td>
-                <td>
-                  <Timestamp at={u.lastSignInAt} />
-                </td>
-                <td>
-                  <Timestamp at={u.lastActiveAt} />
-                </td>
-                <td data-projects={String(u.projectCount)}>{u.projectCount}</td>
-                <td>
-                  <AiUsage calls={u.aiCalls} cost={u.aiCost} />
-                </td>
-                <td>
-                  {u.source === 'env' ? (
-                    <em class="text-muted">env-managed</em>
-                  ) : (
-                    <form
-                      method="post"
-                      action={resolveUrl('/admin/users/revoke')}
-                    >
-                      <input type="hidden" name="login" value={u.login} />
-                      <button
-                        type="submit"
-                        class="flex-button flex-button--sm flex-button--outline"
-                      >
-                        Revoke
-                      </button>
-                    </form>
-                  )}
-                </td>
+                <th scope="col">User</th>
+                <th scope="col">Source</th>
+                <th scope="col">Last sign-in</th>
+                <th scope="col">Last active</th>
+                <th scope="col">Projects</th>
+                <th scope="col">AI usage</th>
+                <th scope="col">Actions</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {approved.map((u) => (
+                <tr>
+                  <td>
+                    <div
+                      class="l-cluster"
+                      style="gap: var(--flex-space-xs); align-items: center;"
+                    >
+                      {u.avatarUrl && (
+                        <img
+                          src={u.avatarUrl}
+                          alt=""
+                          width="24"
+                          height="24"
+                          style="border-radius: 50%;"
+                        />
+                      )}
+                      <span>
+                        {u.name} (@{u.login})
+                      </span>
+                      {u.notYetReturned && (
+                        <span
+                          class="badge"
+                          data-variant="attention"
+                          title={
+                            u.decidedAt
+                              ? `Approved ${formatUtc(u.decidedAt)}; no sign-in, visit or activity since`
+                              : undefined
+                          }
+                        >
+                          Approved, not yet returned
+                        </span>
+                      )}
+                    </div>
+                  </td>
+                  <td>{u.source}</td>
+                  <td>
+                    <Timestamp at={u.lastSignInAt} />
+                  </td>
+                  <td>
+                    <Timestamp at={u.lastActiveAt} />
+                  </td>
+                  <td data-projects={String(u.projectCount)}>
+                    {u.projectCount}
+                  </td>
+                  <td>
+                    <AiUsage calls={u.aiCalls} cost={u.aiCost} />
+                  </td>
+                  <td>
+                    {u.source === 'env' ? (
+                      <em class="text-muted">env-managed</em>
+                    ) : (
+                      <form
+                        method="post"
+                        action={resolveUrl('/admin/users/revoke')}
+                      >
+                        <input type="hidden" name="login" value={u.login} />
+                        <button
+                          type="submit"
+                          class="flex-button flex-button--sm flex-button--outline"
+                        >
+                          Revoke
+                        </button>
+                      </form>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </ScrollableTable>
       )}
     </section>
 

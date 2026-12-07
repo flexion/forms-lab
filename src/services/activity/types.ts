@@ -32,6 +32,10 @@ export interface UsageSummary {
   byUser: Array<{
     userId: string
     events: number
+    /** Events of type `llm_call` only (a subset of `events`). */
+    llmCalls: number
+    /** Timestamp of the user's most recent event of any type. */
+    lastEventAt: number
     tokens: number
     cost: number
   }>
